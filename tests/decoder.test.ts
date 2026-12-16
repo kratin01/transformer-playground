@@ -1,0 +1,113 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { Decoder, LIMIT, softmax } from '../src/model/decoder'
+import { Tokenizer } from '../src/model/tokenizer'
+import { defaults, distribution, pick, rank } from '../src/model/distribution'
+
+const read = async (name: string) => new Uint8Array(await readFile('public/model/' + name)).buffer
+const tokenizer = new Tokenizer(JSON.parse(new TextDecoder().decode(await read('tokenizer.json'))))
+const engine = await Decoder.load(read, () => {})
+const prompt = 'A small robot walked into the'
+const ids = tokenizer.encode(prompt)
+const sum = (row: Float32Array) => row.reduce((a, b) => a + b, 0)
+const close = (actual: number, expected: number, tol = 1e-5) =>
+  assert.ok(Math.abs(actual - expected) < tol, actual + ' vs ' + expected)
+
+test('GPT-2 BPE IDs and byte-level round trips', () => {
+  assert.deepEqual(ids, [32, 1402, 9379, 6807, 656, 262])
+  assert.deepEqual(tokenizer.encode('Hello, world!'), [15496, 11, 995, 0])
+  for (const s of [
+    '   spaces and  tabs\t',
+    'हैलो 🌍\n你好',
+    'café 👋🏽',
+    '\n\nA',
+    'My cat’s name is…',
+    'constructor',
+  ]) {
+    assert.equal(tokenizer.decode(tokenizer.encode(s)), s)
+  }
+})
+test('quantized logits stay close to reference FP32 predictions for the demo', () => {
+  const logits = engine.predict(ids)
+  assert.equal(logits.length, 50257)
+  assert.ok(logits.every(Number.isFinite))
+  assert.equal(rank(logits)[0], 2119)
+  assert.equal(tokenizer.labels[2119], ' room')
+  const p = softmax(logits)
+  close(sum(p), 1)
+  // Independently calculated with the uncompressed checkpoint and PyTorch.
+  close(p[2119], 0.1091, 0.025)
+  close(p[2607], 0.0489, 0.015)
+})
+test('all 144 attention heads are causal and normalized', () => {
+  engine.predict(ids)
+  for (let layer = 0; layer < 12; layer++)
+    for (let head = 0; head < 12; head++) {
+      const { matrix } = engine.inspect(layer, head, 0)
+      matrix.forEach((row, i) => {
+        assert.equal(row.length, i + 1)
+        close(sum(row), 1)
+        assert.ok(row.every((x) => x >= 0 && x <= 1))
+      })
+    }
+})
+test('visible values match QK softmax, value mixing, residuals and adjacent layers', () => {
+  engine.predict(ids)
+  const l = 3,
+    h = 2,
+    i = ids.length - 1
+  const tr = engine.inspect(l, h, i)
+  const keys = ids.map((_, j) => engine.inspect(l, h, j).block.qkv)
+  const scores = Float32Array.from(keys, (k) => {
+    let s = 0
+    for (let d = h * 64; d < (h + 1) * 64; d++) s += tr.block.qkv[d] * k[768 + d]
+    return s / 8
+  })
+  const w = softmax(scores)
+  w.forEach((v, j) => close(v, tr.matrix[i][j]))
+  close(
+    tr.block.mixed[h * 64],
+    keys.reduce((s, k, j) => s + k[1536 + h * 64] * w[j], 0),
+  )
+  close(tr.block.residual[11] + tr.block.update[11], tr.block.output[11])
+  assert.deepEqual(tr.block.output, engine.inspect(l + 1, h, i).block.input)
+  close(tr.token[4] + tr.position[4], engine.inspect(0, h, i).block.input[4])
+})
+test('append, undo and branch reuse only identical prefixes', () => {
+  const before = engine.predict(ids)
+  const visited: number[] = []
+  const a = engine.predict([...ids, 2119], (n) => visited.push(n))
+  assert.deepEqual(visited, [ids.length + 1])
+  assert.deepEqual(engine.predict(ids), before)
+  const b = engine.predict([...ids, 2607])
+  assert.notEqual(rank(a)[0], rank(b)[0])
+  engine.predict([0])
+  assert.deepEqual(engine.predict([...ids, 2607]), b)
+})
+test('invalid lengths leave the cache intact', () => {
+  const logits = engine.predict(ids)
+  assert.throws(() => engine.predict([]))
+  assert.throws(() => engine.predict(new Array(LIMIT + 1).fill(0)))
+  assert.deepEqual(engine.predict(ids), logits)
+})
+test('stable temperature, Top-K, nucleus sampling and greedy selection', () => {
+  const x = new Float32Array([1000, 999, 1001])
+  const r = rank(x)
+  const base = distribution(x, r, defaults)
+  assert.deepEqual(
+    base.map((c) => c.id),
+    [2, 0, 1],
+  )
+  close(
+    base.reduce((s, c) => s + c.p, 0),
+    1,
+  )
+  assert.ok(distribution(x, r, { ...defaults, temperature: 0.5 })[0].p > base[0].p)
+  const two = distribution(x, r, { ...defaults, topK: 2 })
+  close(two[0].p + two[1].p, 1)
+  assert.equal(distribution(x, r, { ...defaults, topP: 0.6 }).length, 1)
+  assert.equal(distribution(x, r, { ...defaults, topP: 0.8 }).length, 2)
+  assert.equal(pick(two, 'greedy', 0.99).id, 2)
+  assert.equal(pick(two, 'sample', 0.99).id, 0)
+})
