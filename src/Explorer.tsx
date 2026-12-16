@@ -9,7 +9,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react'
 import { Attention, Selector, type ViewProps } from './Attention'
-import { DIM, WIDTH } from './model/decoder'
+import { DIM } from './model/decoder'
 import type { Choice, Settings } from './model/distribution'
 import { percent, tone, visible, word } from './utils'
 
@@ -17,7 +17,7 @@ export const stages = [
   { label: 'Tokens', Icon: Braces },
   { label: 'Embeddings', Icon: Layers3 },
   { label: 'Attention', Icon: Waypoints },
-  { label: 'MLP', Icon: Network },
+  { label: 'Refine', Icon: Network },
   { label: 'Output', Icon: ChartNoAxesColumn },
 ]
 export function Vector({ name, values }: { name: string; values: Float32Array }) {
@@ -85,32 +85,46 @@ function Position({ trace, inspect, ids, labels }: ViewProps) {
 export function QKV(props: ViewProps) {
   const { trace: t, inspect } = props
   const { block: b, head, layer } = t
+  const WIDTH = t.token.length,
+    bert = t.maskAt !== undefined
   const qkv = (i: number) => b.qkv.slice(i * WIDTH + DIM * head, i * WIDTH + DIM * (head + 1))
   return (
     <>
       <div className="selectors wrap">
         <Position {...props} />
-        <Selector title="Layer" value={layer} change={(l) => inspect(l, head, t.at)} />
-        <Selector title="Head" value={head} change={(h) => inspect(layer, h, t.at)} />
+        <Selector
+          count={t.headRows.length}
+          title="Layer"
+          value={layer}
+          change={(l) => inspect(l, head, t.at)}
+        />
+        <Selector
+          count={WIDTH / DIM}
+          title="Head"
+          value={head}
+          change={(h) => inspect(layer, h, t.at)}
+        />
       </div>
       <p>
-        GPT-2 normalizes the input and projects it into 12 sets of queries, keys and values. These are
-        the vectors for one token and head.
+        One head gives each piece three lists of numbers. A query describes what it looks for, a key
+        helps other pieces find it, and a value carries the information it can share.
       </p>
       <Vector name="Layer input" values={b.input} />
-      <Vector name="Layer norm 1" values={b.normalized} />
+      {!bert && <Vector name="Input after rescaling" values={b.normalized} />}
       {['Query', 'Key', 'Value'].map((name, i) => (
         <Vector name={name} key={i} values={qkv(i)} />
       ))}
-      <div className="formula">weights = softmax(QKᵀ / √64 + causal mask)</div>
+      <div className="formula">weights = softmax(QKᵀ / √64{bert ? '' : ' + causal mask'})</div>
       <p>
-        Each query looks at keys up to its own position. The weights mix those tokens’ values. Each row
-        below uses its own color scale. Mint is positive and purple is negative.
+        {bert
+          ? 'BERT compares the selected piece with every piece.'
+          : 'GPT-2 compares the selected piece with itself and earlier pieces.'}{' '}
+        A better match gets a larger share of attention. Each head uses those shares to blend the values.
       </p>
       <Vector name="Weighted values" values={b.mixed.slice(head * DIM, head * DIM + DIM)} />
       <Vector name="All heads combined" values={b.mixed} />
-      <Vector name="Output projection" values={b.projected} />
-      <Vector name="Layer input + projection" values={b.residual} />
+      <Vector name="Combined update" values={b.projected} />
+      <Vector name="Layer output after attention" values={b.residual} />
     </>
   )
 }
@@ -128,6 +142,8 @@ export function Explorer(
 ) {
   const { stage, setStage, trace: t, ids, labels, inspect, choices, settings, more } = props
   const b = t.block
+  const bert = t.maskAt !== undefined
+  const source = t.maskAt ?? ids.length - 1
   return (
     <section className="panel explorer" onPointerDownCapture={props.hold} onKeyDownCapture={props.hold}>
       <nav className="stages" aria-label="Model stages">
@@ -151,11 +167,12 @@ export function Explorer(
         <div key={stage} className="inspect">
           {stage === 0 && (
             <>
-              <h2>Tokenization</h2>
+              <h2>Split the sentence into pieces</h2>
               <p>
-                GPT-2’s byte-level byte-pair encoding (BPE) splits text into pieces from a vocabulary of
-                50,257 IDs. A dot marks a space, ↵ marks a newline, and partial UTF-8 bytes appear in
-                hex.
+                Each piece is called a token. Its ID is its number in the model’s dictionary.{' '}
+                {bert
+                  ? 'BERT uses lowercase text. [CLS] marks the start, [SEP] the end and [MASK] your blank. A piece starting with ## continues the previous word.'
+                  : 'GPT-2 can split a word into smaller parts. A dot marks a space and ↵ marks a new line.'}
               </p>
               <table>
                 <thead>
@@ -191,7 +208,7 @@ export function Explorer(
                             setStage(1)
                           }}
                         >
-                          Embedding <ArrowUpRight size={13} />
+                          See numbers <ArrowUpRight size={13} />
                         </button>
                       </td>
                     </tr>
@@ -203,73 +220,95 @@ export function Explorer(
           {stage === 1 && (
             <>
               <div className="subhead">
-                <h2>Embeddings</h2>
+                <h2>Turn each piece into numbers</h2>
                 <Position {...props} />
               </div>
               <p>
-                GPT-2 uses its own learned embeddings. It looks up 768 values for this token ID and adds
-                768 values for its absolute position. The sum enters layer 1.
+                An embedding is a list of numbers the model learned for a piece of text.{' '}
+                {bert
+                  ? 'BERT adds information about position and sentence, then rescales the result.'
+                  : 'GPT-2 adds a second list for position. The same word in a different spot starts with different numbers.'}
               </p>
               <Vector name={'Token · ID ' + ids[t.at]} values={t.token} />
               <Vector name={'Position · index ' + t.at} values={t.position} />
-              <Vector name="Token + position" values={t.token.map((v, i) => v + t.position[i])} />
+              {t.segment && <Vector name="Sentence marker" values={t.segment} />}
+              <Vector
+                name={bert ? 'Piece + position + sentence marker' : 'Piece + position'}
+                values={t.token.map((v, i) => v + t.position[i] + (t.segment?.[i] ?? 0))}
+              />
             </>
           )}
           {stage === 3 && (
             <>
               <div className="subhead">
-                <h2>Feed-forward network</h2>
+                <h2>Refine each piece</h2>
                 <div className="selectors">
                   <Position {...props} />
-                  <Selector title="Layer" value={t.layer} change={(l) => inspect(l, t.head, t.at)} />
+                  <Selector
+                    count={t.headRows.length}
+                    title="Layer"
+                    value={t.layer}
+                    change={(l) => inspect(l, t.head, t.at)}
+                  />
                 </div>
               </div>
               <p>
-                After attention, the MLP expands 768 values to 3,072, applies GELU and projects back to
-                768. The residual adds the earlier state back in.
+                After sharing information, each piece gets its own update. A small network called the MLP
+                expands {b.input.length} numbers to {b.hidden.length.toLocaleString('en-US')}, adjusts
+                them, then shrinks the list back to {b.input.length}. The model adds that update to what
+                it already knows.
               </p>
               <Vector name="After attention" values={b.residual} />
-              <Vector name="Layer norm 2" values={b.norm2} />
-              <Vector name="Expansion" values={b.hidden} />
-              <Vector name="GELU activation" values={b.activated} />
-              <Vector name="Projection" values={b.update} />
+              {!bert && <Vector name="After rescaling" values={b.norm2} />}
+              <Vector name="Expanded list" values={b.hidden} />
+              <Vector name="Adjusted values (GELU)" values={b.activated} />
+              <Vector name="Update to add" values={b.update} />
               <Vector name={'Layer ' + (t.layer + 1) + ' output'} values={b.output} />
             </>
           )}
           {stage === 4 && (
             <>
-              <h2>Logits &amp; softmax</h2>
-              {props.guided ? (
-                <p className="output-summary">
-                  After 12 layers, GPT-2 uses the last token to score all 50,257 possibilities. Softmax
-                  turns those scores into probabilities. With these settings,{' '}
-                  <strong>{word(labels[choices[0].id])}</strong> leads at{' '}
-                  <strong>{percent(choices[0].p)}</strong>.{' '}
-                  {settings.mode === 'greedy'
-                    ? 'Step picks the leader.'
-                    : 'Step samples from this distribution.'}
-                </p>
+              <h2>{bert ? 'Which piece fits the blank?' : 'What comes next?'}</h2>
+              <p className="output-summary">
+                {bert
+                  ? 'BERT uses the blank’s final numbers to score each possible piece.'
+                  : 'GPT-2 uses the last piece to score every possible next piece.'}{' '}
+                A calculation called softmax turns scores into percentages.{' '}
+                <strong>{word(labels[choices[0].id])}</strong> leads at{' '}
+                <strong>{percent(choices[0].p)}</strong>.{' '}
+                {bert
+                  ? 'Choose any suggestion to try it in the sentence.'
+                  : settings.mode === 'greedy'
+                    ? 'Step picks the top choice.'
+                    : 'Step makes a random choice using these percentages.'}
+              </p>
+              {t.at === source ? (
+                <Vector
+                  name={bert ? 'Numbers used to fill the blank' : 'Numbers used for the next guess'}
+                  values={t.final}
+                />
               ) : (
-                <p>
-                  The last token’s normalized vector is scored against 50,257 token embeddings.
-                  Temperature rescales the logits. Filters remove candidates before probabilities are
-                  normalized again.
-                </p>
-              )}
-              {t.at === ids.length - 1 ? (
-                <Vector name="Final layer norm · last token" values={t.final} />
-              ) : (
-                <button className="text-link" onClick={() => inspect(t.layer, t.head, ids.length - 1)}>
-                  Inspect last token vector <ArrowUpRight size={14} />
+                <button className="text-link" onClick={() => inspect(t.layer, t.head, source)}>
+                  See the numbers behind the guesses <ArrowUpRight size={14} />
                 </button>
               )}
-              <div className="formula">P(i) ∝ exp(logitᵢ / {settings.temperature.toFixed(2)})</div>
+              <details className="technical">
+                <summary>How the scores become chances</summary>
+                <p>
+                  A raw score is called a logit. Softmax turns higher scores into larger shares of the
+                  total.{' '}
+                  {bert
+                    ? 'The model compares 30,522 possible pieces.'
+                    : 'Temperature changes how close the chances are. Filters can remove choices before the remaining shares are rescaled.'}
+                </p>
+                <div className="formula">P(i) ∝ exp(logitᵢ / {settings.temperature.toFixed(2)})</div>
+              </details>
               <table>
                 <thead>
                   <tr>
                     <th>Token</th>
-                    <th>Logit</th>
-                    <th>Probability</th>
+                    <th>Score</th>
+                    <th>Chance</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -283,14 +322,14 @@ export function Explorer(
                 </tbody>
               </table>
               <button className="text-link" onClick={more}>
-                Explore all candidates <ArrowUpRight size={14} />
+                See every guess <ArrowUpRight size={14} />
               </button>
             </>
           )}
           {(stage === 1 || stage === 3) && (
             <p className="small">
-              Hover or tap a cell to read its value. Mint is positive and purple is negative. Intensity
-              is scaled per vector.
+              Hover or tap a cell to read its value. Mint is positive and purple is negative. Each row
+              has its own brightness scale.
             </p>
           )}
         </div>

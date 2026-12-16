@@ -81,28 +81,35 @@ export function Controls({
             className={s.mode === m ? 'active' : ''}
             onClick={() => update({ ...s, mode: m })}
           >
-            {m === 'greedy' ? 'Greedy' : 'Sampling'}
+            {m === 'greedy' ? 'Top choice' : 'Sample'}
           </button>
         ))}
       </div>
       <p>
         {s.mode === 'greedy'
-          ? 'Step and Auto always take the highest probability. Adjustments change the displayed probabilities.'
-          : 'Step and Auto draw a random token from this distribution. Lower-ranked tokens can win.'}
+          ? 'Step and Auto always pick the most likely piece.'
+          : 'More likely pieces get picked more often. Less likely ones still have a chance.'}
       </p>
       {slider(
         'temperature',
         'Temperature',
-        'Lower values concentrate probability on the top tokens.',
+        'Turn this down to favor the strongest guesses. Turn it up for more variety.',
         0.1,
         2,
         0.05,
       )}
-      {slider('topK', 'Top-K', 'Keep only the K highest logits. Zero includes all tokens.', 0, 100, 1)}
+      {slider(
+        'topK',
+        'Maximum choices (Top-K)',
+        'Keep only this many top guesses. Set to zero to keep them all.',
+        0,
+        100,
+        1,
+      )}
       {slider(
         'topP',
-        'Top-P',
-        'Keep the smallest set reaching this probability after Top-K.',
+        'Share to keep (Top-P)',
+        'Keep the top guesses until their chances add up to this share. For example, 0.9 keeps at least 90%.',
         0.05,
         1,
         0.01,
@@ -110,7 +117,7 @@ export function Controls({
       {slider(
         'steps',
         'Auto steps',
-        'Stop automatically after this many new tokens or at the context limit.',
+        'Stop after this many new pieces, or when the text reaches 128 pieces.',
         1,
         48,
         1,
@@ -127,11 +134,13 @@ export function Controls({
   )
 }
 export function Candidates({
+  bert,
   choices,
   labels,
   append,
   disabled,
 }: {
+  bert: boolean
   choices: Choice[]
   labels: string[]
   append: (id: number) => void
@@ -158,13 +167,15 @@ export function Candidates({
         />
       </div>
       <p>
-        {results.length.toLocaleString('en-US')} matches in the active distribution. Click to append. A
-        dot represents a space.
+        {results.length.toLocaleString('en-US')} matches.{' '}
+        {bert
+          ? 'Pick a suggestion to fill the blank. ## continues the previous word.'
+          : 'Choose a piece to add it. A dot marks a space.'}
       </p>
       <div className="candidate-row small">
         <span>Token</span>
         <span>ID</span>
-        <span>Logit</span>
+        <span>Score</span>
         <span>Chance</span>
       </div>
       {results.slice(0, limit).map((c) => (
@@ -192,114 +203,125 @@ export function Candidates({
 export function Guide() {
   return (
     <div className="guide">
-      <h3>Explore or follow a prediction</h3>
+      <h3>Two ways to play</h3>
       <p>
-        Explore opens every stage for inspection. Guided plays the stages of the current prediction in
-        sequence. Press Run model to start from Tokens. The model computes a complete trace, then the
-        player reveals it at reading speed. Adjust the speed or pause to inspect a value.
+        <b>GPT-2 · Continue text</b> guesses what comes next. Try “Once upon a” and pick one of its
+        suggestions. Each choice changes what comes next.
       </p>
       <p>
-        At Output, choose a token or press Step to watch another pass. Auto repeats the walkthrough for
-        each generated token. Replay shows the same pass again. Undo restores the previous choices.
+        <b>BERT · Fill a blank</b> reads both sides of a gap. Try “The ___ was barking loudly.” Then
+        change “barking” to “ringing” and run it again. Use three underscores or [MASK] once.
       </p>
-      <h3>1. Start with unfinished text</h3>
+      <h3>Follow one guess</h3>
       <p>
-        Enter a prompt and press Run model or Enter. Shift + Enter inserts a line break. Try removing a
-        trailing space, since GPT-2 often pairs spaces with the next word.
+        Choose Guided and press Run model. The model finishes its calculation first. The tour then shows
+        the steps at reading speed. Pause to look closer, or switch to Explore to move freely.
       </p>
-      <h3>2. Follow the model stages</h3>
+      <h3>Read the five steps</h3>
       <p>
-        Click a colored token to see its embedding. Each of the 12 layers uses attention to share context
-        across positions, followed by a feed-forward network (MLP) to update each position.
+        <b>Tokens</b> are pieces of text. <b>Embeddings</b> are the numbers the model learns for those
+        pieces. <b>Attention</b> lets pieces share clues. <b>Refine</b> updates each piece. <b>Output</b>{' '}
+        ranks the guesses.
       </p>
-      <h3>3. Read the connections</h3>
+      <h3>Read a connection</h3>
       <p>
-        Each query on the left looks at keys on the right, up to its own position. Thicker, brighter
-        lines mean that this head gives more weight to a value vector. Select a query, then a key to
-        compare that pair across 12 layers and 12 heads per layer. You can also click a matrix cell. The
-        mean is a summary for comparison. GPT-2 combines each head’s output through a learned projection.
+        Pick a piece on the left and one on the right. The percentage shows how strongly one attention
+        head uses the second piece when updating the first. A head is one of several ways the model
+        combines clues. Compare heads to see how much they differ.
       </p>
-      <h3>Why might “it” pay little attention to “lion”?</h3>
       <p>
-        Pick the lion and river example. At “it”, the model has yet to see “could not swim” or “was too
-        deep”. Its attention at “it” is identical for both endings. Later positions can use those clues.
-        A large weight shows how one head mixes information, and doesn’t prove that GPT-2 resolved the
-        pronoun. Earlier layers may already have mixed in information from other words.
+        In GPT-2’s lion example, “it” can’t see “could not swim” yet. Changing those later words leaves
+        the links at “it” unchanged. Even a strong link can’t prove which word a pronoun refers to.
       </p>
-      <h3>4. Choose a continuation</h3>
+      <h3>Try a different result</h3>
       <p>
-        Output shows how scores become probabilities. The bars compare tokens to the highest ranked
-        option. Percentages use the full active distribution. Click a choice to append it, or use Step
-        and Auto. Undo removes one generated token so you can branch. Editing and running starts a new
-        prompt.
+        For GPT-2, Step adds one piece and Auto adds several. Undo lets you try another path. For BERT,
+        choose a suggestion to preview it, then choose another. Each percentage is a model guess. It can
+        be wrong.
       </p>
-      <h3>5. Experiment with decoding</h3>
       <p>
-        Open the sliders next to Next token to try sampling, temperature, Top-K and Top-P. The model
-        stops at the end token or 128 total tokens.
+        Both models run in your browser after download. Use the model name at the top to see how the
+        selected model works.
       </p>
     </div>
   )
 }
-export function ModelInfo() {
+export function ModelInfo({ bert }: { bert: boolean }) {
+  const name = bert ? 'BERT Small' : 'GPT-2 Small'
   return (
     <div className="guide">
-      <h3>OpenAI GPT-2 Small · 124.4M parameters</h3>
+      <h3>{bert ? 'Google BERT Small · Fill a blank' : 'OpenAI GPT-2 Small · Continue text'}</h3>
       <p>
-        This open-weight English text completion model predicts what might come next. It can repeat
-        itself, be incorrect or produce biased text. It isn’t trained to follow chat instructions.
+        {bert
+          ? 'BERT looks before and after one blank to guess what fits. A blank holds one piece, which may be part of a word.'
+          : 'GPT-2 looks at the text so far and guesses one more piece at a time.'}{' '}
+        These models learned patterns in English text. They can make mistakes and repeat biases.
       </p>
       <dl className="model-facts">
         <dt>Tokenizer</dt>
         <dd>
-          GPT-2 byte-level byte-pair encoding (BPE). It starts from bytes and merges frequent pairs. The
-          vocabulary has 50,257 IDs.
+          {bert
+            ? 'WordPiece uses lowercase text and breaks longer words into familiar pieces. Its dictionary has 30,522 entries.'
+            : 'GPT-2’s byte-level byte-pair encoding (BPE) joins small pieces that often appear together. Its dictionary has 50,257 entries.'}
         </dd>
         <dt>Embeddings</dt>
         <dd>
-          GPT-2 has its own learned tables. Each token ID retrieves 768 numbers. The model adds 768
-          learned values for its absolute position.
+          {name} has its own table of {bert ? 512 : 768} numbers per piece. It adds a second list for
+          where the piece appears{bert ? ' and a third for which sentence it belongs to' : ''}.
         </dd>
         <dt>Attention</dt>
         <dd>
-          12 decoder layers × 12 causal heads. Each head uses 64 numbers per query, key and value. A
-          token can read itself and earlier positions.
+          Each layer is one round of processing. Each head combines clues in its own way.{' '}
+          {bert
+            ? 'BERT has 4 layers with 8 heads each. Every piece can see the entire sentence.'
+            : 'GPT-2 has 12 layers with 12 heads each. A piece can use itself and earlier pieces.'}
         </dd>
-        <dt>MLP</dt>
-        <dd>Each layer expands 768 values to 3,072, applies GELU and projects back to 768.</dd>
         <dt>Output</dt>
         <dd>
-          The last position is normalized and scored against the same token embedding table. Softmax
-          turns scores into next-token probabilities.
+          {bert
+            ? 'BERT scores possible replacements at [MASK].'
+            : 'GPT-2 scores possible next pieces from the last position.'}{' '}
+          The scores become percentages.
         </dd>
-        <dt>Context</dt>
+        <dt>On your device</dt>
         <dd>
-          GPT-2 supports 1,024 positions. This inspector keeps up to 128 tokens, including generated
-          ones, to limit memory use.
-        </dd>
-        <dt>Runtime</dt>
-        <dd>
-          Browser worker with WebAssembly acceleration. The 8-bit weights take 127.7 MB. Positions and
-          hidden states use 32-bit floats. Compression can change the scores.
+          The first download is about {bert ? '30' : '130'} MB. Your browser does the calculations. Your
+          prompt stays in this tab. Refreshing clears it.
         </dd>
       </dl>
-      <p>
-        Prompts stay in this tab. Refresh to clear the session. No cloud API, account or database is
-        used.
-      </p>
+      <details className="technical">
+        <summary>Technical details</summary>
+        <p>
+          {bert
+            ? 'Google’s uncased 4-layer BERT has about 29 million learned parameters. The playground uses the part that predicts masked text.'
+            : 'GPT-2 Small has about 124 million learned parameters.'}{' '}
+          Each attention head uses 64 numbers. Each layer’s small network (MLP) expands{' '}
+          {bert ? '512 numbers to 2,048' : '768 numbers to 3,072'}, applies GELU and shrinks the list
+          again. The model reuses its word table for scoring. We keep up to 128 pieces, including any
+          special markers.
+        </p>
+        <p>
+          The browser runs TypeScript in a Web Worker with WebAssembly acceleration where supported. We
+          compress large weight tables to 8 bits. Scores can differ a little from the original model.
+        </p>
+      </details>
       <div className="row">
-        <a href="https://huggingface.co/openai-community/gpt2" target="_blank" rel="noreferrer">
-          Model card ↗
-        </a>
         <a
-          href="https://huggingface.co/openai-community/gpt2/blob/607a30d783dfa663caf39e06633721c8d4cfcd7e/tokenizer.json"
+          href={
+            bert
+              ? 'https://huggingface.co/google/bert_uncased_L-4_H-512_A-8'
+              : 'https://huggingface.co/openai-community/gpt2'
+          }
           target="_blank"
           rel="noreferrer"
         >
-          Tokenizer ↗
+          Model source ↗
         </a>
-        <a href="./GPT2-LICENSE.txt" target="_blank" rel="noreferrer">
-          GPT-2 license ↗
+        <a href={bert ? './bert/vocab.txt' : './model/tokenizer.json'} target="_blank" rel="noreferrer">
+          Dictionary ↗
+        </a>
+        <a href={bert ? './BERT-LICENSE.txt' : './GPT2-LICENSE.txt'} target="_blank" rel="noreferrer">
+          License ↗
         </a>
       </div>
     </div>

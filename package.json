@@ -13,6 +13,7 @@
     "predeploy": "npm test && npm run build",
     "deploy": "node scripts/deploy.mjs",
     "prepare:model": "node scripts/prepare.mjs",
+    "prepare:bert": "python scripts/prepare-bert.py",
     "build": "tsc --noEmit && vite build",
     "test": "tsx --test tests/*.test.ts"
   },

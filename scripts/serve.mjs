@@ -19,7 +19,7 @@ const server = createServer((req, res) => {
   if (path === '/') path = '/index.html'
   if (
     !['GET', 'HEAD'].includes(req.method) ||
-    !/^\/(?:(?:assets|model)\/)?[a-zA-Z0-9._-]+$/.test(path)
+    !/^\/(?:(?:assets|model|bert)\/)?[a-zA-Z0-9._-]+$/.test(path)
   ) {
     res.writeHead(404)
     res.end()

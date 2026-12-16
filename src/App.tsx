@@ -29,7 +29,6 @@ import {
   Sparkles,
   StepForward,
   Sun,
-  TextCursorInput,
   Undo2,
   X,
 } from 'lucide-react'
@@ -43,23 +42,66 @@ import { Candidates, Controls, Guide, Modal, ModelInfo } from './Dialogs'
 import { CompareHeads } from './CompareHeads'
 import { lionPrompts, noun, pronoun } from './model/comparison'
 
-const demo = new URLSearchParams(location.search).get('example') === 'lion'
-const initialPrompt = demo ? lionPrompts[0] : examples[0]
+import { bertExamples, fillBlank } from './model/wordpiece'
 const titles = {
   guide: 'Playground guide',
-  qkv: 'Inside self-attention',
-  settings: 'Decoding settings',
-  candidates: 'Next-token probabilities',
+  qkv: 'How attention works',
+  settings: 'How to choose the next piece',
+  candidates: 'All predictions',
   model: 'Model & tokenizer',
   compare: 'Compare attention heads',
 }
 type Dialog = keyof typeof titles
 
+type Saved = { text: string; draft: string; ids?: number[]; base: number }
 export default function App() {
+  const [bert, setBert] = useState(new URLSearchParams(location.search).get('model') === 'bert')
   const [light, setLight] = useState(false)
+  const previous = useRef<Record<string, Saved>>({})
+  const id = bert ? 'bert' : 'gpt2'
+  return (
+    <Playground
+      key={id}
+      bert={bert}
+      light={light}
+      setLight={setLight}
+      saved={previous.current[id]}
+      changeModel={(saved) => {
+        previous.current[id] = saved
+        const url = new URL(location.href)
+        url.searchParams.delete('example')
+        if (bert) url.searchParams.delete('model')
+        else url.searchParams.set('model', 'bert')
+        history.replaceState(null, '', url)
+        setBert(!bert)
+      }}
+    />
+  )
+}
+
+function Playground({
+  bert,
+  light,
+  setLight,
+  saved,
+  changeModel,
+}: {
+  bert: boolean
+  light: boolean
+  setLight: (value: boolean) => void
+  saved?: Saved
+  changeModel: (s: Saved) => void
+}) {
+  const demo = !bert && !saved && new URLSearchParams(location.search).get('example') === 'lion'
+  const initialPrompt = saved?.text ?? (bert ? bertExamples[0] : demo ? lionPrompts[0] : examples[0])
+  const modelName = bert ? 'BERT Small' : 'GPT-2 Small'
+  const [filled, setFilled] = useState<number>()
+  const [copiedFill, setCopiedFill] = useState(false)
+  const restore = useRef(saved)
+
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [menu, setMenu] = useState(false)
-  const [draft, setDraft] = useState(initialPrompt)
+  const [draft, setDraft] = useState(saved?.draft ?? initialPrompt)
   const [target, setTarget] = useState<number | undefined>(demo ? noun : undefined)
   const lessonPending = useRef(demo)
   const [labels, setLabels] = useState<string[]>([])
@@ -101,6 +143,7 @@ export default function App() {
           type: 'run',
           seq: ++seq.current,
           text: initialPrompt,
+          ids: bert ? undefined : saved?.ids,
           layer: demo ? 11 : 0,
           head: demo ? 11 : 0,
           at: demo ? pronoun : undefined,
@@ -119,14 +162,15 @@ export default function App() {
         setAuto(0)
       } else if (d.seq === seq.current && d.type === 'result') {
         const r = d.result
-        if (newPrompt.current) setBase(r.ids.length)
+        if (newPrompt.current) setBase(restore.current?.base || r.ids.length)
         setResult(r)
         if (lessonPending.current) {
           lessonPending.current = false
           dispatch({ type: 'seek', stage: 2 })
           setDialog('compare')
         }
-        setDraft(r.text)
+        setDraft(restore.current?.draft ?? r.text)
+        restore.current = undefined
         setBusy(false)
         if (r.ids.at(-1) === EOS || r.ids.length >= LIMIT) setAuto(0)
       } else if (d.seq === seq.current && d.type === 'trace') {
@@ -134,13 +178,13 @@ export default function App() {
       }
     }
     w.onerror = () => {
-      setError('The local inference worker could not start. Reload the page to retry.')
+      setError('Your browser couldn’t start the model. Reload to try again.')
       setFatal(true)
       dispatch({ type: 'pause' })
       setBusy(false)
       setAuto(0)
     }
-    w.postMessage(new URL('./', document.baseURI).href)
+    w.postMessage({ base: new URL('./', document.baseURI).href, bert })
     return () => w.terminate()
   }, [])
   useEffect(() => {
@@ -174,7 +218,7 @@ export default function App() {
 
   const ids = result?.ids || []
   const dirty = result?.text !== draft
-  const done = ids.at(-1) === EOS || ids.length >= LIMIT
+  const done = !bert && (ids.at(-1) === EOS || ids.length >= LIMIT)
   const disabled = busy || dirty || done || teaching
   const blocked = busy || dirty || !!dialog || menu || fatal
   const logits = result?.logits
@@ -184,6 +228,12 @@ export default function App() {
     [logits, order, settings],
   )
   const generated = ids.length - base
+  const completion =
+    bert && filled !== undefined && result && !dirty ? fillBlank(result.text, labels[filled]) : ''
+  function switchModel() {
+    hold()
+    changeModel({ text: result?.text ?? initialPrompt, ids: result?.ids, base, draft })
+  }
   const top = choices.slice(0, 5)
 
   function seek(stage: number) {
@@ -226,6 +276,8 @@ export default function App() {
   }, [guided, busy, dirty, error])
   function run(value: string | number[], review = false, lesson = false) {
     if (busy) return
+    setFilled(undefined)
+    setCopiedFill(false)
     lessonPending.current = lesson
     if (guided && !lesson) {
       const stopped = typeof value !== 'string' && (value.at(-1) === EOS || value.length >= LIMIT)
@@ -261,6 +313,11 @@ export default function App() {
     if (disabled) return
     setDialog(null)
     setAuto(0)
+    if (bert) {
+      setFilled(id)
+      setCopiedFill(false)
+      return
+    }
     run([...ids, id])
   }
   function step() {
@@ -284,6 +341,7 @@ export default function App() {
   function reset() {
     if (busy) return
     hold()
+    setFilled(undefined)
     if (dirty && result) {
       setDraft(result.text)
       setError('')
@@ -336,10 +394,10 @@ export default function App() {
               onClick={() => open('model')}
               className="model"
               title="View the model, tokenizer and embeddings"
-              aria-label="GPT-2 Small model and tokenizer details"
+              aria-label={modelName + ' details'}
             >
               <i className={'dot' + (fatal ? ' failed' : '')} />
-              GPT-2 Small <span className="spec-label">· Details</span>
+              {modelName} <span className="spec-label">· Details</span>
               <ChevronDown size={14} />
             </button>
             <span className="divider" />
@@ -361,10 +419,22 @@ export default function App() {
       <main className="shell">
         <section className="panel prompt">
           <div className="row prompt-title">
-            <label htmlFor="prompt">
-              <TextCursorInput size={18} />
-              Prompt
-            </label>
+            <div className="task-switch" role="group" aria-label="Choose a model">
+              <button
+                aria-pressed={!bert}
+                onClick={() => bert && switchModel()}
+                title="GPT-2 Small · About 130 MB on first use"
+              >
+                GPT-2 <span>Continue text</span>
+              </button>
+              <button
+                aria-pressed={bert}
+                onClick={() => !bert && switchModel()}
+                title="BERT Small · About 30 MB on first use"
+              >
+                BERT <span>Fill a blank</span>
+              </button>
+            </div>
             <div className="actions">
               <div className="examples" ref={exampleMenu}>
                 <button
@@ -382,10 +452,12 @@ export default function App() {
                 </button>
                 {menu && (
                   <div className="menu">
-                    <button className="lion-demo" onClick={() => run(lionPrompts[0], false, true)}>
-                      What can “it” see? · Lion &amp; river <ArrowRight size={14} />
-                    </button>
-                    {examples.map((e) => (
+                    {!bert && (
+                      <button className="lion-demo" onClick={() => run(lionPrompts[0], false, true)}>
+                        What can “it” see? · Lion &amp; river <ArrowRight size={14} />
+                      </button>
+                    )}
+                    {(bert ? bertExamples : examples).map((e) => (
                       <button key={e} onClick={() => run(e)}>
                         {e}
                         <ArrowRight size={14} />
@@ -421,6 +493,33 @@ export default function App() {
               </button>
             </div>
           </div>
+          {bert && (
+            <div className="blank-hint">
+              <span>
+                Use <b>___</b> for one missing piece. BERT reads both sides.
+              </span>
+              <button
+                className="text-link"
+                disabled={busy || fatal}
+                onClick={() => {
+                  const el = input.current!
+                  const start = el.selectionStart,
+                    end = el.selectionEnd
+                  const value = draft.slice(0, start) + '___' + draft.slice(end)
+                  setDraft(value)
+                  setFilled(undefined)
+                  setError('')
+                  hold()
+                  requestAnimationFrame(() => {
+                    el.focus()
+                    el.setSelectionRange(start + 3, start + 3)
+                  })
+                }}
+              >
+                Insert blank
+              </button>
+            </div>
+          )}
           <div className="editor">
             <textarea
               id="prompt"
@@ -428,7 +527,8 @@ export default function App() {
               maxLength={4096}
               ref={input}
               spellCheck={false}
-              placeholder="Write a sentence to explore…"
+              aria-label="Prompt"
+              placeholder={bert ? 'The ___ was barking loudly.' : 'Start a sentence…'}
               value={draft}
               readOnly={busy}
               onKeyDown={(e) => {
@@ -439,6 +539,7 @@ export default function App() {
               }}
               onChange={(e) => {
                 setDraft(e.target.value)
+                setFilled(undefined)
                 hold()
                 setError('')
               }}
@@ -476,7 +577,7 @@ export default function App() {
           {result && (
             <div className="token-line">
               {dirty ? (
-                <span className="hint">Run the edited prompt to update the analysis.</span>
+                <span className="hint">Run the model to see results for your changes.</span>
               ) : (
                 <>
                   <div className="chip-strip" ref={chips}>
@@ -484,7 +585,11 @@ export default function App() {
                       <button
                         key={i}
                         style={tone(i)}
-                        className={'chip' + (i >= base ? ' generated' : '')}
+                        className={
+                          'chip' +
+                          (i >= base ? ' generated' : '') +
+                          (bert && result.trace.maskAt === i ? ' masked-blank' : '')
+                        }
                         onClick={() => {
                           inspect(result.trace.layer, result.trace.head, i)
                           seek(1)
@@ -494,7 +599,7 @@ export default function App() {
                         {word(labels[id])}
                       </button>
                     ))}
-                    {!done && !teaching && (
+                    {!bert && !done && !teaching && (
                       <button
                         title="Choose the next token"
                         className="unknown"
@@ -547,18 +652,22 @@ export default function App() {
                   <div className="row prediction-heading">
                     <h2>
                       <ChartNoAxesColumn size={19} />
-                      Next token
+                      {bert ? 'Fill the blank' : 'Next token'}
                     </h2>
-                    <button
-                      className="settings"
-                      aria-label="Decoding settings"
-                      title="Decoding settings"
-                      onClick={() => open('settings')}
-                    >
-                      <SlidersHorizontal size={15} />
-                      {settings.mode === 'greedy' ? 'Greedy' : 'Sampling'}
-                      <ChevronDown size={13} />
-                    </button>
+                    {bert ? (
+                      <span className="blank-badge">BERT</span>
+                    ) : (
+                      <button
+                        className="settings"
+                        aria-label="How to choose the next piece"
+                        title="How to choose the next piece"
+                        onClick={() => open('settings')}
+                      >
+                        <SlidersHorizontal size={15} />
+                        {settings.mode === 'greedy' ? 'Top choice' : 'Sample'}
+                        <ChevronDown size={13} />
+                      </button>
+                    )}
                   </div>
                   <div className="mini-prompt" aria-live="polite">
                     {result.text.length > 110 ? '…' + result.text.slice(-110) : result.text}
@@ -567,28 +676,28 @@ export default function App() {
                     {done ? (
                       <div className="completed">
                         <Check size={28} />
-                        <h2>{ids.length >= LIMIT ? 'Context limit reached' : 'End of text'}</h2>
+                        <h2>{ids.length >= LIMIT ? '128-piece limit reached' : 'End of text'}</h2>
                         <p>Undo the last step or run a new prompt to continue.</p>
                       </div>
                     ) : (
                       <>
                         <div className="row prob-label">
                           <span>Token</span>
-                          <span>Probability</span>
+                          <span>Chance</span>
                         </div>
                         <div className="ranks">
                           {top.map((c, i) => (
                             <button
                               key={c.id}
-                              className="rank"
+                              className={'rank' + (bert && filled === c.id ? ' picked' : '')}
                               disabled={disabled}
                               onClick={() => append(c.id)}
                               title={
-                                'Append ' +
+                                (bert ? 'Try ' : 'Add ') +
                                 JSON.stringify(labels[c.id]) +
                                 ' · ID ' +
                                 c.id +
-                                ' · logit ' +
+                                ' · score ' +
                                 c.logit.toFixed(4)
                               }
                             >
@@ -609,58 +718,96 @@ export default function App() {
                       </>
                     )}
                   </div>
-                  <div className="playback">
-                    <p>
-                      {done
-                        ? 'Generation stopped'
-                        : auto
-                          ? 'Auto running · ' + auto + ' steps left'
-                          : guided
-                            ? 'Choose a token to start the next pass'
-                            : 'Click a token above or use the controls'}
-                    </p>
-                    <div className="buttons">
-                      <button
-                        className="ghost undo"
-                        aria-label="Undo last token"
-                        title="Undo last token"
-                        disabled={busy || dirty || generated < 1}
-                        onClick={() => {
-                          setAuto(0)
-                          run(ids.slice(0, -1), true)
-                        }}
-                      >
-                        <Undo2 size={17} />
-                      </button>
-                      <button className="ghost" disabled={disabled || !!auto} onClick={step}>
-                        <StepForward size={17} />
-                        Step
-                      </button>
-                      <button
-                        className="primary"
-                        disabled={disabled && !auto}
-                        onClick={() => setAuto(auto ? 0 : settings.steps)}
-                      >
-                        {auto ? (
-                          <>
-                            <Pause size={15} fill="currentColor" />
-                            Pause
-                          </>
-                        ) : (
-                          <>
-                            <Play size={15} fill="currentColor" />
-                            Auto
-                          </>
-                        )}
-                      </button>
+                  {bert ? (
+                    <div className="playback fill-result">
+                      <p aria-live="polite">
+                        {completion || 'Choose a suggestion to see it in the sentence.'}
+                      </p>
+                      {completion ? (
+                        <div className="fill-actions">
+                          <button className="ghost" onClick={() => setFilled(undefined)}>
+                            Clear choice
+                          </button>
+                          <button
+                            className="primary"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(completion)
+                                setCopiedFill(true)
+                              } catch {
+                                setError('Select the completed sentence to copy it.')
+                              }
+                            }}
+                          >
+                            {copiedFill ? 'Copied' : 'Copy result'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          className="ghost"
+                          onClick={() => run(bertExamples[result.text === bertExamples[0] ? 1 : 0])}
+                          disabled={busy || dirty}
+                        >
+                          {result.text === bertExamples[0]
+                            ? 'Try “ringing” instead'
+                            : 'Try the barking example'}
+                        </button>
+                      )}
                     </div>
-                  </div>
+                  ) : (
+                    <div className="playback">
+                      <p>
+                        {done
+                          ? 'Generation stopped'
+                          : auto
+                            ? 'Auto running · ' + auto + ' steps left'
+                            : guided
+                              ? 'Choose a token to start the next pass'
+                              : 'Click a token above or use the controls'}
+                      </p>
+                      <div className="buttons">
+                        <button
+                          className="ghost undo"
+                          aria-label="Undo last token"
+                          title="Undo last token"
+                          disabled={busy || dirty || generated < 1}
+                          onClick={() => {
+                            setAuto(0)
+                            run(ids.slice(0, -1), true)
+                          }}
+                        >
+                          <Undo2 size={17} />
+                        </button>
+                        <button className="ghost" disabled={disabled || !!auto} onClick={step}>
+                          <StepForward size={17} />
+                          Step
+                        </button>
+                        <button
+                          className="primary"
+                          disabled={disabled && !auto}
+                          onClick={() => setAuto(auto ? 0 : settings.steps)}
+                        >
+                          {auto ? (
+                            <>
+                              <Pause size={15} fill="currentColor" />
+                              Pause
+                            </>
+                          ) : (
+                            <>
+                              <Play size={15} fill="currentColor" />
+                              Auto
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </section>
               )}
             </div>
             <footer>
               <span>
-                <Cpu size={14} /> Running locally <i />{' '}
+                <Cpu size={14} /> In your browser <i />{' '}
                 <button className="text-link" onClick={() => open('model')}>
                   Model &amp; tokenizer
                 </button>{' '}
@@ -677,21 +824,23 @@ export default function App() {
           !fatal && (
             <div className="panel loading">
               <LoaderCircle className="spin" size={24} />
-              <h2>Loading GPT-2 Small</h2>
+              <h2>Loading {modelName}</h2>
               <progress max="1" value={progress} />
               <p role="status">
                 {retrying
                   ? 'Connection interrupted. Retrying…'
                   : progress >= 1
-                    ? 'Preparing the tokenizer and first prediction…'
+                    ? 'Preparing the first prediction…'
                     : progress === 0
                       ? 'Connecting to model files…'
-                      : (progress * 127.696).toFixed(1) +
-                        ' of 127.7 MB · ' +
+                      : (progress * (bert ? 29.962 : 127.696)).toFixed(1) +
+                        (bert ? ' of 30 MB · ' : ' of 127.7 MB · ') +
                         Math.floor(progress * 100) +
                         '%'}
               </p>
-              <small>First load is about 130 MB. Predictions run in this browser.</small>
+              <small>
+                First load is about {bert ? '30' : '130'} MB. Predictions run in this browser.
+              </small>
             </div>
           )
         )}
@@ -707,7 +856,7 @@ export default function App() {
           {dialog === 'guide' ? (
             <Guide />
           ) : dialog === 'model' ? (
-            <ModelInfo />
+            <ModelInfo bert={bert} />
           ) : dialog === 'compare' && view && result ? (
             <CompareHeads
               {...view}
@@ -726,7 +875,13 @@ export default function App() {
           ) : dialog === 'qkv' && view ? (
             <QKV {...view} />
           ) : (
-            <Candidates choices={choices} labels={labels} append={append} disabled={disabled} />
+            <Candidates
+              bert={bert}
+              choices={choices}
+              labels={labels}
+              append={append}
+              disabled={disabled}
+            />
           )}
         </Modal>
       )}

@@ -2,7 +2,7 @@
 # Run on the EC2 host after both Git refs have been received.
 set -euo pipefail
 repo="$HOME/transformer-playground.git"
-web=/var/www/html/playground
+web=/var/www/transformerplayground.store
 cd "$repo"
 exec 9>publish.lock
 flock -n 9
@@ -20,7 +20,7 @@ test -s "$stage/model.sha256"
 (cd "$web" && sha256sum --check --strict --quiet "$stage/model.sha256")
 echo 'Model files verified'
 rsync -rt --chmod=D755,F644 "$stage/assets/" "$web/assets/"
-rsync -t --chmod=F644 "$stage/"{mark.svg,THIRD-PARTY.txt,GPT2-LICENSE.txt} "$web/"
+rsync -t --chmod=F644 "$stage/"{mark.svg,THIRD-PARTY.txt,GPT2-LICENSE.txt,BERT-LICENSE.txt} "$web/"
 # Keep old hashed assets available for tabs that opened before this release.
 rsync -t --chmod=F644 "$stage/index.html" "$web/index.html"
 cmp "$stage/index.html" "$web/index.html"

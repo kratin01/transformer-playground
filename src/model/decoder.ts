@@ -10,7 +10,7 @@ type Tensor = { offset: number; size: number; rows: number; cols: number }
 type Chunk = { file: string; offset: number; size: number }
 type Index = { tensors: Record<string, Tensor>; chunks: Chunk[]; bytes: number }
 type Kernel = (weights: number, input: number, output: number, cols: number, rows: number) => void
-type Block = {
+export type Block = {
   input: Vector
   normalized: Vector
   qkv: Vector
@@ -24,8 +24,10 @@ type Block = {
   update: Vector
   output: Vector
 }
-type Position = { id: number; token: Vector; position: Vector; blocks: Block[]; final: Vector }
+export type Position = { id: number; token: Vector; position: Vector; blocks: Block[]; final: Vector }
 export type Trace = {
+  segment?: Vector
+  maskAt?: number
   layer: number
   head: number
   at: number
@@ -38,7 +40,7 @@ export type Trace = {
   final: Vector
 }
 
-function add(a: Vector, b: Vector) {
+export function add(a: Vector, b: Vector) {
   const result = new Float32Array(a.length)
   for (let i = 0; i < a.length; i++) result[i] = a[i] + b[i]
   return result
@@ -54,8 +56,7 @@ export function softmax(x: Vector) {
   return y
 }
 
-export class Decoder {
-  private positions: Position[] = []
+export class PackedModel {
   private x: Int16Array
   private y: Int32Array
   private floats: Record<string, Vector> = {}
@@ -117,10 +118,10 @@ export class Decoder {
       }
     }
     await Promise.all(Array.from({ length: 4 }, loadPart))
-    return new Decoder(meta.tensors, memory, scratch, kernel)
+    return new PackedModel(meta.tensors, memory, scratch, kernel)
   }
 
-  private norm(x: Vector, name: string) {
+  norm(x: Vector, name: string, epsilon = 1e-5) {
     const w = this.floats[name + '.weight'],
       b = this.floats[name + '.bias']
     let mean = 0,
@@ -128,11 +129,11 @@ export class Decoder {
     for (const v of x) mean += v
     mean /= x.length
     for (const v of x) variance += (v - mean) ** 2
-    const inv = 1 / Math.sqrt(variance / x.length + 1e-5)
+    const inv = 1 / Math.sqrt(variance / x.length + epsilon)
     return x.map((v, i) => (v - mean) * inv * w[i] + b[i])
   }
 
-  private linear(input: Vector, name: string) {
+  linear(input: Vector, name: string) {
     const key = name + '.weight'
     const { offset, rows, cols } = this.tensors[key]
     const scales = this.scales[key],
@@ -156,6 +157,25 @@ export class Decoder {
     return out
   }
 
+  embed(id: number, at: number, width: number) {
+    const token = Float32Array.from(
+      this.weights['wte.weight'].subarray(id * width, (id + 1) * width),
+      (v) => v * this.scales['wte.weight'][id],
+    )
+    const position = this.floats['wpe.weight'].slice(at * width, (at + 1) * width)
+    return { token, position }
+  }
+  segment(width: number) {
+    return this.floats['bert.embeddings.token_type_embeddings.weight'].slice(0, width)
+  }
+}
+
+export class Decoder {
+  private positions: Position[] = []
+  private constructor(private params: PackedModel) {}
+  static async load(...args: Parameters<typeof PackedModel.load>) {
+    return new Decoder(await PackedModel.load(...args))
+  }
   private attend(layer: number, qkv: Vector) {
     const all = this.positions.map((p) => p.blocks[layer].qkv)
     all.push(qkv)
@@ -179,28 +199,22 @@ export class Decoder {
   }
 
   private forward(id: number) {
-    const start = id * WIDTH,
-      pos = this.positions.length * WIDTH
-    const token = Float32Array.from(
-      this.weights['wte.weight'].subarray(start, start + WIDTH),
-      (v) => v * this.scales['wte.weight'][id],
-    )
-    const position = this.floats['wpe.weight'].slice(pos, pos + WIDTH)
+    const { token, position } = this.params.embed(id, this.positions.length, WIDTH)
     const blocks: Block[] = []
     let input = add(token, position)
     for (let l = 0; l < LAYERS; l++) {
       const prefix = 'h.' + l + '.'
-      const normalized = this.norm(input, prefix + 'ln_1')
-      const qkv = this.linear(normalized, prefix + 'attn.c_attn')
+      const normalized = this.params.norm(input, prefix + 'ln_1')
+      const qkv = this.params.linear(normalized, prefix + 'attn.c_attn')
       const { attention, mixed } = this.attend(l, qkv)
-      const projected = this.linear(mixed, prefix + 'attn.c_proj')
+      const projected = this.params.linear(mixed, prefix + 'attn.c_proj')
       const residual = add(input, projected)
-      const norm2 = this.norm(residual, prefix + 'ln_2')
-      const hidden = this.linear(norm2, prefix + 'mlp.c_fc')
+      const norm2 = this.params.norm(residual, prefix + 'ln_2')
+      const hidden = this.params.linear(norm2, prefix + 'mlp.c_fc')
       const activated = hidden.map(
         (v) => 0.5 * v * (1 + Math.tanh(Math.sqrt(2 / Math.PI) * (v + 0.044715 * v ** 3))),
       )
-      const update = this.linear(activated, prefix + 'mlp.c_proj')
+      const update = this.params.linear(activated, prefix + 'mlp.c_proj')
       const output = add(residual, update)
       blocks.push({
         input,
@@ -218,7 +232,7 @@ export class Decoder {
       })
       input = output
     }
-    this.positions.push({ id, token, position, blocks, final: this.norm(input, 'ln_f') })
+    this.positions.push({ id, token, position, blocks, final: this.params.norm(input, 'ln_f') })
   }
 
   predict(ids: number[], progress?: (n: number) => void) {
@@ -231,7 +245,7 @@ export class Decoder {
       this.forward(ids[i])
       progress?.(i + 1)
     }
-    return this.linear(this.positions.at(-1)!.final, 'wte')
+    return this.params.linear(this.positions.at(-1)!.final, 'wte')
   }
 
   inspect(layer: number, head: number, at: number): Trace {

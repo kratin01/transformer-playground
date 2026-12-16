@@ -32,6 +32,17 @@ const list = ['index.json', 'tokenizer.json', 'dot.wasm', ...parts].map((name) =
   if (name.endsWith('.bin') && !hash.startsWith(name.slice(0, 16))) throw Error('Corrupt ' + name)
   return hash + '  model/' + name + '\n'
 })
+const bertIndex = JSON.parse(readFileSync('dist/bert/index.json', 'utf8'))
+const bertParts = bertIndex.chunks.map((c) => c.file)
+if (!bertParts.length || !bertParts.every((name) => /^[0-9a-f]{16}\.bin$/.test(name)))
+  throw Error('Invalid BERT model index')
+for (const name of ['index.json', 'vocab.txt', ...bertParts]) {
+  const hash = createHash('sha256')
+    .update(readFileSync(join(dist, 'bert', name)))
+    .digest('hex')
+  if (name.endsWith('.bin') && !hash.startsWith(name.slice(0, 16))) throw Error('Corrupt ' + name)
+  list.push(hash + '  bert/' + name + '\n')
+}
 writeFileSync(join(dist, 'model.sha256'), list.join(''))
 
 // Use a temporary Git index so the release branch never stages files in the source checkout.
@@ -54,6 +65,7 @@ try {
     'model.sha256',
     'mark.svg',
     'GPT2-LICENSE.txt',
+    'BERT-LICENSE.txt',
     'THIRD-PARTY.txt',
   )
   const tree = buildGit('write-tree')

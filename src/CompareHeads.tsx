@@ -1,8 +1,8 @@
 import { Fragment, useRef, type KeyboardEvent } from 'react'
 import { ArrowRight, LockKeyhole, Repeat2, Waypoints } from 'lucide-react'
 import { Selector, type ViewProps } from './Attention'
-import { HEADS, LAYERS } from './model/decoder'
-import { compareHeads, endingA, endingB, lionPrompts, pronoun } from './model/comparison'
+
+import { compareHeads, selectedKey, endingA, endingB, lionPrompts, pronoun } from './model/comparison'
 import { percent, tone, word } from './utils'
 
 type CompareProps = ViewProps & {
@@ -28,11 +28,14 @@ export function CompareHeads({
 }: CompareProps) {
   const { layer, head, at, matrix } = trace
   const row = matrix[at]
-  const key = target === undefined ? row.indexOf(Math.max(...row)) : Math.min(at, target)
+  const bert = trace.maskAt !== undefined,
+    LAYERS = trace.headRows.length,
+    HEADS = trace.headRows[0].length / row.length
+  const key = selectedKey(row, target)
   const { cells, ranked, mean, count } = compareHeads(trace, key)
   const name = (i: number) => word(labels[ids[i]])
   const tokens = ids.map((_, i) => i + 1 + ' · ' + name(i))
-  const lesson = lionPrompts.indexOf(text)
+  const lesson = bert ? -1 : lionPrompts.indexOf(text)
   const board = useRef<HTMLDivElement>(null)
   const selected = layer * HEADS + head
   const pickHead = (index: number) => {
@@ -57,29 +60,32 @@ export function CompareHeads({
     <div className="compare-body">
       <div className="pair-line">
         <Selector
-          title="Query"
+          title="From"
           options={tokens}
           value={at}
           change={(i) => {
-            setTarget(Math.min(i, key))
+            setTarget(bert ? key : Math.min(i, key))
             inspect(layer, head, i)
           }}
         />
         <ArrowRight size={16} />
-        <Selector title="Key" options={tokens.slice(0, at + 1)} value={key} change={setTarget} />
+        <Selector
+          title="Looks at"
+          options={tokens.slice(0, row.length)}
+          value={key}
+          change={setTarget}
+        />
       </div>
       <div className="mask-demo">
-        <div
-          className="context-pieces"
-          aria-label="Tokens visible to the selected query and the masked ending"
-        >
+        <div className="context-pieces" aria-label="What the selected piece can see">
           {ids.map((id, i) => (
             <Fragment key={i}>
-              {i === at + 1 && <LockKeyhole aria-label="Hidden future" size={13} />}
+              {!bert && i === at + 1 && <LockKeyhole aria-label="Hidden future" size={13} />}
               <span
                 style={tone(i)}
-                className={i > at ? 'future' : i === key || i === at ? 'pair-token' : ''}
+                className={!bert && i > at ? 'future' : i === key || i === at ? 'pair-token' : ''}
               >
+                {bert && i > 0 ? ' ' : ''}
                 {labels[id]}
               </span>
             </Fragment>
@@ -87,10 +93,12 @@ export function CompareHeads({
         </div>
         <div className="mask-caption">
           <span>
-            {lesson !== -1 && at === pronoun ? (
+            {bert ? (
+              'BERT reads the words before and after the blank. Try a word on either side.'
+            ) : lesson !== -1 && at === pronoun ? (
               <>Both endings are hidden at “it”. Switch endings and watch the weight stay the same.</>
             ) : at === ids.length - 1 ? (
-              'This query sees the whole prompt so far.'
+              'This piece can use everything typed so far.'
             ) : (
               <>
                 At “{name(at)}”, GPT-2 can only read through token {at + 1}. The dimmed ending is hidden.
@@ -114,6 +122,7 @@ export function CompareHeads({
           <div className="plot-axis">Head →</div>
           <div
             className="head-tiles"
+            style={{ gridTemplateColumns: '20px repeat(' + HEADS + ',minmax(0,1fr))' }}
             ref={board}
             role="group"
             aria-label="Layers down, heads across. Select a cell or use the arrow keys."
@@ -155,10 +164,7 @@ export function CompareHeads({
             <i />
             <span>{percent(ranked[0].weight)}</span>
           </div>
-          <small>
-            Layers run down. Brighter cells have more weight for this pair. The scale adjusts to its
-            peak.
-          </small>
+          <small>Each row is a layer. Brighter squares show a stronger link for this pair.</small>
         </div>
         <section className="head-stats">
           <div className="selection" aria-live="polite">
@@ -171,9 +177,9 @@ export function CompareHeads({
             </span>
           </div>
           <div className="mean-line">
-            Mean of {cells.length} heads <b className="mono">{percent(mean)}</b>
+            Average of {cells.length} heads <b className="mono">{percent(mean)}</b>
           </div>
-          <h3>Highest weights for this pair</h3>
+          <h3>Strongest links for this pair</h3>
           {ranked.slice(0, 3).map((c) => (
             <button
               key={c.layer * HEADS + c.head}
@@ -189,7 +195,8 @@ export function CompareHeads({
             </button>
           ))}
           <small>
-            “{name(key)}” has the largest weight in {count} of {cells.length} heads for this query.
+            “{name(key)}” gets the most attention in {count} of {cells.length} heads for this starting
+            piece.
           </small>
           <button className="ghost" onClick={close}>
             <Waypoints size={15} /> View selected head
@@ -203,8 +210,8 @@ export function CompareHeads({
             query to see its context.{' '}
           </>
         )}
-        Each head uses these weights to blend value vectors. Even the highest weight can’t establish what
-        a pronoun refers to.
+        The percentage tells you how much of one piece’s information this head mixes in. It can’t prove
+        what a pronoun means.
       </p>
     </div>
   )

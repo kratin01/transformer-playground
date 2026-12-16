@@ -1,4 +1,4 @@
-import { HEADS, type Trace } from './decoder'
+import type { Trace } from './decoder'
 
 export const endingA = 'could not swim.'
 export const endingB = 'was too deep.'
@@ -8,9 +8,15 @@ export const lionPrompts = [lionPrefix + ' ' + endingA, lionPrefix + ' ' + endin
 export const pronoun = 7
 export const noun = 1
 
-export function compareHeads({ at, headRows }: Trace, key: number) {
-  if (!Number.isInteger(key) || key < 0 || key > at) throw RangeError('Key is outside the causal row')
-  const size = at + 1
+// GPT-2 stops at the query. BERT also allows keys to its right.
+export function selectedKey(row: Float32Array, target?: number) {
+  return target === undefined ? row.indexOf(Math.max(...row)) : Math.min(row.length - 1, target)
+}
+
+export function compareHeads({ at, headRows, matrix }: Trace, key: number) {
+  const size = matrix[at].length
+  if (!Number.isInteger(key) || key < 0 || key >= size) throw RangeError('Key is outside this row')
+  const HEADS = headRows[0].length / size
   const cells = headRows.flatMap((rows, layer) =>
     Array.from({ length: HEADS }, (_, head) => {
       const row = rows.subarray(head * size, (head + 1) * size)

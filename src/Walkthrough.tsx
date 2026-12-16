@@ -80,7 +80,7 @@ function Timeline({ tour, dispatch, blocked }: PlayerProps) {
   )
 }
 
-const titles = ['Split the text', 'Add position', 'Mix the context', 'Update each token']
+const titles = ['Split the text', 'Turn text into numbers', 'Share information', 'Update each piece']
 function Lesson({
   stage,
   ids,
@@ -89,6 +89,7 @@ function Lesson({
   generated,
 }: { stage: number; generated: number } & ViewProps) {
   const { at, token, position, matrix, block, layer, head } = t
+  const bert = t.maskAt !== undefined
   const focus = generated > 0 ? ids.length - 1 : at
   const row = matrix[at]
   const key = row.indexOf(Math.max(...row))
@@ -110,17 +111,16 @@ function Lesson({
         <>
           {generated > 0 ? (
             <p>
-              Appending {piece(ids.length - 1)} brings the sequence to <b>{ids.length} tokens</b>. The
-              model reuses the earlier calculations and processes the new token to predict what follows.
+              Adding {piece(ids.length - 1)} brings the sequence to <b>{ids.length} tokens</b>. The model
+              reuses the earlier calculations and processes the new token to predict what follows.
             </p>
           ) : (
             <p>
-              This input contains{' '}
-              <b>
-                {ids.length} {ids.length === 1 ? 'token' : 'tokens'}
-              </b>
-              . A token can be a word, part of a word or punctuation. GPT-2 looks up an ID for each piece
-              with its byte-level BPE tokenizer.
+              The model splits your text into <b>{ids.length} pieces</b> called tokens. Each gets a
+              number.{' '}
+              {bert
+                ? '[MASK] marks your blank. BERT also adds start and end markers.'
+                : 'A piece can be a word, part of a word or punctuation.'}
             </p>
           )}
           <div className="example-data">
@@ -129,15 +129,19 @@ function Lesson({
               <ArrowRight size={18} />
               <b>ID {ids[focus]}</b>
             </div>
-            <small>Token {focus + 1} · A dot marks a space</small>
+            <small>
+              Token {focus + 1} · {bert ? 'The blank counts as one piece' : 'A dot marks a space'}
+            </small>
           </div>
         </>
       )}
       {stage === 1 && (
         <>
           <p>
-            GPT-2 looks up 768 numbers for {piece(at)} in its own embedding table. It adds a learned
-            vector for position {at + 1}, so the same word can look different in another spot.
+            The model looks up {token.length} numbers for {piece(at)}. It adds information about position{' '}
+            {at + 1}
+            {bert ? ' and which sentence it belongs to' : ''}. This list of numbers is called an
+            embedding.
           </p>
           <div className="example-data">
             <div className="visual-line sums">
@@ -149,14 +153,23 @@ function Lesson({
               <span>
                 {value(position[0])}
                 <small>Position</small>
-              </span>{' '}
+              </span>
+              {t.segment && (
+                <>
+                  <i>+</i>
+                  <span>
+                    {value(t.segment[0])}
+                    <small>Sentence</small>
+                  </span>
+                </>
+              )}{' '}
               ={' '}
               <b>
-                {value(token[0] + position[0])}
-                <small>Input</small>
+                {value(token[0] + position[0] + (t.segment?.[0] ?? 0))}
+                <small>{bert ? 'Before rescaling' : 'Input'}</small>
               </b>
             </div>
-            <small>Dimension 1 of 768 · rounded</small>
+            <small>First number of {token.length} · rounded</small>
           </div>
         </>
       )}
@@ -167,11 +180,14 @@ function Lesson({
               'With one token, the only place to look is the token itself.'
             ) : (
               <>
-                Each token looks at itself and earlier tokens. For {piece(at)}, the strongest connection
-                in this head is {key === at ? 'to itself' : <>to {piece(key)}</>}.
+                {bert
+                  ? 'BERT can look in both directions.'
+                  : 'GPT-2 can look back, but can’t see later words.'}{' '}
+                For {piece(at)}, the strongest link in this head is{' '}
+                {key === at ? 'to itself' : <>to {piece(key)}</>}.
               </>
             )}{' '}
-            The weights blend value vectors. A strong link alone can’t tell you what a word refers to.
+            A head is one way to combine clues. A strong link alone can’t tell you what “it” means.
           </p>
           <div className="example-data">
             <div className="visual-line">
@@ -191,8 +207,9 @@ function Lesson({
       {stage === 3 && (
         <>
           <p>
-            The MLP expands and reshapes each token’s values, then adds the change back to its input.
-            GPT-2 repeats attention and this update in <b>12 layers</b> before predicting.
+            Each piece gets an update from a small network called the MLP. First it expands the list,
+            then brings it back to its original size. {bert ? 'BERT' : 'GPT-2'} repeats attention and
+            this update across <b>{t.headRows.length} layers</b>.
           </p>
           <div className="example-data">
             <div className="visual-line mlp-sizes">
@@ -202,7 +219,9 @@ function Lesson({
               <ArrowRight size={15} />
               <span>{block.output.length}</span>
             </div>
-            <small>Vector sizes · Layer {layer + 1} of 12</small>
+            <small>
+              List sizes · Layer {layer + 1} of {t.headRows.length}
+            </small>
           </div>
         </>
       )}

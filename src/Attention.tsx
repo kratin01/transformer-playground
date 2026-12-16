@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { colors, percent, tone, word, label } from './utils'
 import type { Trace } from './model/decoder'
+import { selectedKey } from './model/comparison'
 
 export type ViewProps = {
   ids: number[]
@@ -25,11 +26,13 @@ export function Selector({
   title,
   value,
   options,
+  count = 12,
   change,
 }: {
   title: string
   value: number
   options?: string[]
+  count?: number
   change: (n: number) => void
 }) {
   return (
@@ -37,7 +40,7 @@ export function Selector({
       <span>{title}</span> <b>{options ? options[value] : value + 1}</b>
       <ChevronDown size={13} />
       <select aria-label={title} value={value} onChange={(e) => change(Number(e.target.value))}>
-        {(options || Array.from({ length: 12 }, (_, i) => title + ' ' + (i + 1))).map((s, i) => (
+        {(options || Array.from({ length: count }, (_, i) => title + ' ' + (i + 1))).map((s, i) => (
           <option key={i} value={i}>
             {s}
           </option>
@@ -59,27 +62,37 @@ export function Attention({
   compareTarget,
 }: ViewProps) {
   const { layer, head, matrix } = trace
+  const bert = trace.maskAt !== undefined
+  const layers = trace.headRows.length,
+    heads = trace.headRows[0].length / matrix[trace.at].length
   const [grid, setGrid] = useState(false)
   const [hover, setHover] = useState<Focus | null>(null)
   const [savedPin, setPin] = useState<Focus | null>(null)
   // A shorter prompt can arrive before the effect that clears the previous selection.
-  const pin = savedPin && savedPin.i < ids.length ? savedPin : null
+  const pin = savedPin && savedPin.i < ids.length && (savedPin.key ?? 0) < ids.length ? savedPin : null
   const focus = pin || hover
   const ref = useRef<HTMLDivElement>(null)
   const n = ids.length
   useEffect(() => {
     const el = ref.current!
-    el.scrollTop = el.scrollHeight
-    if (grid) el.scrollLeft = el.scrollWidth
-    setPin(null)
+    const mask = trace.maskAt
+    el.scrollTop =
+      mask === undefined
+        ? el.scrollHeight
+        : ((mask + (grid ? 1 : 0) + 0.5) * el.scrollHeight) / (n + (grid ? 1 : 0)) - el.clientHeight / 2
+    if (grid)
+      el.scrollLeft =
+        mask === undefined
+          ? el.scrollWidth
+          : 80 + ((mask + 0.5) * (el.scrollWidth - 80)) / n - el.clientWidth / 2
+    setPin(mask === undefined || grid ? null : { side: 0, i: mask })
     setHover(null)
-  }, [ids, grid])
+  }, [ids, grid, trace.maskAt, n])
   useEffect(() => {
     if (!comparing) return
     setHover(null)
     const row = matrix[trace.at]
-    const key =
-      compareTarget === undefined ? row.indexOf(Math.max(...row)) : Math.min(compareTarget, trace.at)
+    const key = selectedKey(row, compareTarget)
     setPin({ side: 0, i: trace.at, key })
     const el = ref.current!
     if (!grid) el.scrollTop = ((trace.at + 0.5) * el.scrollHeight) / n - el.clientHeight / 2
@@ -90,7 +103,7 @@ export function Attention({
   }, [ids, comparing, trace.at, grid, n, compareTarget, matrix])
   function choose(side: 0 | 1, i: number) {
     if (side === 1 && pin?.side === 0) {
-      if (i <= pin.i) compare(pin.i, i)
+      if (bert || i <= pin.i) compare(pin.i, i)
       return
     }
     if (pin?.i === i && pin.side === side) setPin(null)
@@ -99,7 +112,8 @@ export function Attention({
       if (side === 0) inspect(layer, head, i)
     }
   }
-  const query = pin?.side === 0 ? pin.i : pin?.side === 1 ? Math.max(pin.i, trace.at) : trace.at
+  const query =
+    pin?.side === 0 ? pin.i : pin?.side === 1 ? (bert ? trace.at : Math.max(pin.i, trace.at)) : trace.at
   const next = ids
     .slice(query + 1, query + 5)
     .map((id) => labels[id])
@@ -131,13 +145,13 @@ export function Attention({
               <button
                 title={
                   pin?.side === 0 && side === 1
-                    ? i <= pin.i
-                      ? 'Compare this connection across all 144 heads'
-                      : 'Hidden from the selected query'
+                    ? bert || i <= pin.i
+                      ? 'Compare this pair in every head'
+                      : 'The selected piece can’t see this far ahead'
                     : label(labels[id], id, i)
                 }
                 aria-label={(side === 0 ? 'Query ' : 'Key ') + (i + 1) + ' · ' + word(labels[id])}
-                disabled={side === 1 && pin?.side === 0 && i > pin.i}
+                disabled={!bert && side === 1 && pin?.side === 0 && i > pin.i}
                 aria-pressed={pin?.i === i && pin.side === side}
                 onMouseEnter={() => setHover({ i, side })}
                 onMouseLeave={() => setHover(null)}
@@ -156,14 +170,24 @@ export function Attention({
     <div className="attn-section">
       <div className="subhead">
         <h2>
-          Self-attention{' '}
+          Attention{' '}
           <button className="plain" title="How attention works" onClick={() => open('guide')}>
             <CircleHelp size={15} />
           </button>
         </h2>
         <div className="selectors">
-          <Selector title="Layer" value={layer} change={(l) => inspect(l, head, trace.at)} />
-          <Selector title="Head" value={head} change={(h) => inspect(layer, h, trace.at)} />
+          <Selector
+            count={layers}
+            title="Layer"
+            value={layer}
+            change={(l) => inspect(l, head, trace.at)}
+          />
+          <Selector
+            count={heads}
+            title="Head"
+            value={head}
+            change={(h) => inspect(layer, h, trace.at)}
+          />
           <div className="seg">
             <button
               className={!grid ? 'active' : ''}
@@ -193,10 +217,15 @@ export function Attention({
               ) : (
                 <>
                   <b>“{word(labels[ids[query]])}”</b> sees{' '}
-                  {query === 0 ? 'only itself' : 'tokens 1–' + (query + 1)}.
+                  {bert
+                    ? 'the entire sentence'
+                    : query === 0
+                      ? 'only itself'
+                      : 'pieces 1–' + (query + 1)}
+                  .
                 </>
               )}
-              {next && (
+              {!bert && next && (
                 <>
                   {' '}
                   “{next}
@@ -204,8 +233,10 @@ export function Attention({
                 </>
               )}
             </>
+          ) : bert ? (
+            'Each head looks for a different pattern. BERT can use words on both sides.'
           ) : (
-            'Each head mixes token values. Weights alone can’t tell you what a pronoun refers to.'
+            'Each head can look back. A strong link alone can’t tell you what “it” means.'
           )}
         </span>
         <button className="text-link" onClick={() => compare(query, pin?.side === 1 ? pin.i : pin?.key)}>
@@ -215,8 +246,8 @@ export function Attention({
       <div className={'flow-area' + (grid ? ' as-grid' : '')}>
         {!grid && (
           <div className="flow-title">
-            <span>Query</span>
-            <span>Key</span>
+            <span>From</span>
+            <span>Looks at</span>
           </div>
         )}
         <div className="flow-scroll" ref={ref}>
@@ -228,7 +259,7 @@ export function Attention({
                 gridTemplateColumns: '80px repeat(' + n + ', minmax(54px, 1fr))',
               }}
             >
-              <div className="axis">Q ↓ K →</div>
+              <div className="axis">From ↓</div>
               {ids.map((id, i) => (
                 <div key={i} className="axis" title={label(labels[id], id, i)} style={tone(i)}>
                   {word(labels[id])}
@@ -240,7 +271,7 @@ export function Attention({
                     {word(labels[ids[i]])}
                   </div>
                   {ids.map((_, j) =>
-                    j > i ? (
+                    !bert && j > i ? (
                       <span className="masked" key={j} title="Masked future position">
                         –
                       </span>
@@ -278,7 +309,7 @@ export function Attention({
                 className="edges"
                 viewBox={'0 0 600 ' + spread * 52}
                 preserveAspectRatio="none"
-                aria-label="Attention from each query on the left to its keys on the right"
+                aria-label="How much each piece on the left uses each piece on the right"
               >
                 <defs>
                   {colors.map((_, i) =>
@@ -331,13 +362,13 @@ export function Attention({
           {grid
             ? 'Rows sum to 100%. Click a cell to compare heads.'
             : pin?.side === 0
-              ? 'Click a key to compare. Click the query to release.'
+              ? 'Pick a piece on the right to compare.'
               : pin
-                ? 'Click the selected key to release it.'
-                : 'Select a query, then a key to compare heads.'}
+                ? 'Click again to clear your selection.'
+                : 'Pick a piece on the left, then one on the right.'}
         </span>
         <button className="text-link" onClick={() => open('qkv')}>
-          Inspect Q, K, V <ArrowUpRight size={14} />
+          See the math <ArrowUpRight size={14} />
         </button>
       </div>
     </div>

@@ -1,6 +1,8 @@
 import { Decoder, type Trace } from './decoder'
 import { Tokenizer } from './tokenizer'
 import { readAsset } from './assets'
+import { Bert } from './bert'
+import { WordPiece, MASK } from './wordpiece'
 export type Request =
   | { type: 'run'; seq: number; layer: number; head: number; ids?: number[]; text?: string; at?: number }
   | { type: 'inspect'; seq: number; layer: number; head: number; at: number }
@@ -19,12 +21,21 @@ function send(message: Reply) {
 }
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-async function start(base: string) {
+async function start(base: string, bert: boolean) {
   const read = (file: string, size?: number, report?: (bytes: number) => void) =>
-    readAsset(new URL('model/' + file, base), size, report, () => send({ type: 'retry' }))
+    readAsset(
+      new URL((bert && file !== 'dot.wasm' ? 'bert/' : 'model/') + file, base),
+      size,
+      report,
+      () => send({ type: 'retry' }),
+    )
   const [model, tokenizer] = await Promise.all([
-    Decoder.load(read, (fraction) => send({ type: 'progress', fraction })),
-    read('tokenizer.json').then((buf) => new Tokenizer(JSON.parse(new TextDecoder().decode(buf)))),
+    (bert ? Bert : Decoder).load(read, (fraction) => send({ type: 'progress', fraction })),
+    read(bert ? 'vocab.txt' : 'tokenizer.json').then((buf) =>
+      bert
+        ? new WordPiece(new TextDecoder().decode(buf))
+        : new Tokenizer(JSON.parse(new TextDecoder().decode(buf))),
+    ),
   ])
   self.onmessage = ({ data }: MessageEvent<Request>) => {
     const { seq, layer, head } = data
@@ -33,11 +44,17 @@ async function start(base: string) {
         const start = performance.now()
         const ids = data.ids ?? tokenizer.encode(data.text!)
         const logits = model.predict(ids)
-        const trace = model.inspect(layer, head, data.at ?? ids.length - 1)
+        const trace = model.inspect(layer, head, data.at ?? (bert ? ids.indexOf(MASK) : ids.length - 1))
         send({
           type: 'result',
           seq,
-          result: { ids, text: tokenizer.decode(ids), logits, trace, ms: performance.now() - start },
+          result: {
+            ids,
+            text: tokenizer instanceof Tokenizer ? tokenizer.decode(ids) : data.text!,
+            logits,
+            trace,
+            ms: performance.now() - start,
+          },
         })
       } else {
         send({ type: 'trace', seq, trace: model.inspect(layer, head, data.at) })
@@ -48,6 +65,6 @@ async function start(base: string) {
   }
   send({ type: 'loaded', labels: tokenizer.labels })
 }
-self.onmessage = ({ data }: MessageEvent<string>) => {
-  start(data).catch((e) => send({ type: 'error', fatal: true, message: message(e) }))
+self.onmessage = ({ data }: MessageEvent<{ base: string; bert: boolean }>) => {
+  start(data.base, data.bert).catch((e) => send({ type: 'error', fatal: true, message: message(e) }))
 }
