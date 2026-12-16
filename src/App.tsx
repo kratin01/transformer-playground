@@ -40,13 +40,18 @@ import { EOS } from './model/tokenizer'
 import { examples, label, percent, tone, word } from './utils'
 import { Explorer, QKV } from './Explorer'
 import { Candidates, Controls, Guide, Modal, ModelInfo } from './Dialogs'
+import { CompareHeads } from './CompareHeads'
+import { lionPrompts, noun, pronoun } from './model/comparison'
 
+const demo = new URLSearchParams(location.search).get('example') === 'lion'
+const initialPrompt = demo ? lionPrompts[0] : examples[0]
 const titles = {
   guide: 'Playground guide',
   qkv: 'Inside self-attention',
   settings: 'Decoding settings',
   candidates: 'Next-token probabilities',
-  model: 'About the model',
+  model: 'Model & tokenizer',
+  compare: 'Compare attention heads',
 }
 type Dialog = keyof typeof titles
 
@@ -54,7 +59,9 @@ export default function App() {
   const [light, setLight] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [menu, setMenu] = useState(false)
-  const [draft, setDraft] = useState(examples[0])
+  const [draft, setDraft] = useState(initialPrompt)
+  const [target, setTarget] = useState<number | undefined>(demo ? noun : undefined)
+  const lessonPending = useRef(demo)
   const [labels, setLabels] = useState<string[]>([])
   const [progress, setProgress] = useState(0)
   const [retrying, setRetrying] = useState(false)
@@ -90,12 +97,20 @@ export default function App() {
     w.onmessage = ({ data: d }: MessageEvent<Reply>) => {
       if (d.type === 'loaded') {
         setLabels(d.labels)
-        post({ type: 'run', seq: ++seq.current, text: examples[0], layer: 0, head: 0 })
+        post({
+          type: 'run',
+          seq: ++seq.current,
+          text: initialPrompt,
+          layer: demo ? 11 : 0,
+          head: demo ? 11 : 0,
+          at: demo ? pronoun : undefined,
+        })
       } else if (d.type === 'progress') {
         setProgress(d.fraction)
         setRetrying(false)
       } else if (d.type === 'retry') setRetrying(true)
       else if (d.type === 'error') {
+        lessonPending.current = false
         if (d.fatal) w.terminate()
         setError(d.message)
         setFatal(!!d.fatal)
@@ -106,6 +121,11 @@ export default function App() {
         const r = d.result
         if (newPrompt.current) setBase(r.ids.length)
         setResult(r)
+        if (lessonPending.current) {
+          lessonPending.current = false
+          dispatch({ type: 'seek', stage: 2 })
+          setDialog('compare')
+        }
         setDraft(r.text)
         setBusy(false)
         if (r.ids.at(-1) === EOS || r.ids.length >= LIMIT) setAuto(0)
@@ -204,9 +224,10 @@ export default function App() {
       }
     }
   }, [guided, busy, dirty, error])
-  function run(value: string | number[], review = false) {
+  function run(value: string | number[], review = false, lesson = false) {
     if (busy) return
-    if (guided) {
+    lessonPending.current = lesson
+    if (guided && !lesson) {
       const stopped = typeof value !== 'string' && (value.at(-1) === EOS || value.length >= LIMIT)
       if (review || stopped) seek(OUTPUT)
       else dispatch({ type: 'start' })
@@ -220,7 +241,16 @@ export default function App() {
     if (typeof value === 'string') {
       setDraft(value)
       setAuto(0)
-      post({ type: 'run', seq: ++seq.current, layer, head, text: value })
+      const startLesson = lesson && dialog !== 'compare'
+      if (startLesson) setTarget(noun)
+      post({
+        type: 'run',
+        seq: ++seq.current,
+        layer: startLesson ? 11 : layer,
+        head: startLesson ? 11 : head,
+        text: value,
+        at: lesson ? pronoun : undefined,
+      })
     } else post({ type: 'run', seq: ++seq.current, layer, head, ids: value })
   }
   function inspect(layer: number, head: number, at: number) {
@@ -273,7 +303,23 @@ export default function App() {
       setError('Text selected. Use Ctrl+C to copy.')
     }
   }
-  const view = result && { ids, labels, trace: result.trace, inspect, open }
+  function compare(query: number, key?: number) {
+    if (busy) return
+    if (result && result.trace.at !== query) inspect(result.trace.layer, result.trace.head, query)
+    hold()
+    setTarget(key)
+    setDialog('compare')
+  }
+  const view = result && {
+    ids,
+    labels,
+    trace: result.trace,
+    inspect,
+    open,
+    compare,
+    compareTarget: target,
+    comparing: dialog === 'compare',
+  }
   return (
     <div className={'app' + (light ? ' light' : '')}>
       <header className="topbar">
@@ -286,9 +332,14 @@ export default function App() {
           </div>
           <ModeSwitch guided={guided} change={changeMode} />
           <div className="actions">
-            <button onClick={() => open('model')} className="model">
+            <button
+              onClick={() => open('model')}
+              className="model"
+              title="View the model, tokenizer and embeddings"
+              aria-label="GPT-2 Small model and tokenizer details"
+            >
               <i className={'dot' + (fatal ? ' failed' : '')} />
-              GPT-2 Small
+              GPT-2 Small <span className="spec-label">· Details</span>
               <ChevronDown size={14} />
             </button>
             <span className="divider" />
@@ -331,6 +382,9 @@ export default function App() {
                 </button>
                 {menu && (
                   <div className="menu">
+                    <button className="lion-demo" onClick={() => run(lionPrompts[0], false, true)}>
+                      What can “it” see? · Lion &amp; river <ArrowRight size={14} />
+                    </button>
                     {examples.map((e) => (
                       <button key={e} onClick={() => run(e)}>
                         {e}
@@ -606,7 +660,11 @@ export default function App() {
             </div>
             <footer>
               <span>
-                <Cpu size={14} /> Running locally <i /> 8-bit GPT-2 <i /> {Math.ceil(result.ms)} ms
+                <Cpu size={14} /> Running locally <i />{' '}
+                <button className="text-link" onClick={() => open('model')}>
+                  Model &amp; tokenizer
+                </button>{' '}
+                <i /> {Math.ceil(result.ms)} ms
               </span>
               <span className="generated-count" aria-live="polite">
                 {generated > 0
@@ -639,11 +697,30 @@ export default function App() {
         )}
       </main>
       {dialog && (
-        <Modal title={titles[dialog]} close={() => setDialog(null)}>
+        <Modal
+          title={titles[dialog]}
+          close={() => {
+            lessonPending.current = false
+            setDialog(null)
+          }}
+        >
           {dialog === 'guide' ? (
             <Guide />
           ) : dialog === 'model' ? (
             <ModelInfo />
+          ) : dialog === 'compare' && view && result ? (
+            <CompareHeads
+              {...view}
+              target={target}
+              setTarget={setTarget}
+              text={result.text}
+              busy={busy}
+              switchEnding={(s) => run(s, false, true)}
+              close={() => {
+                lessonPending.current = false
+                setDialog(null)
+              }}
+            />
           ) : dialog === 'settings' ? (
             <Controls settings={settings} update={setSettings} close={() => setDialog(null)} />
           ) : dialog === 'qkv' && view ? (

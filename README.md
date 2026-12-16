@@ -43,6 +43,14 @@ At Output, click a candidate or use **Step** to append one token and watch the n
 4. Open **View all** to search candidate text or an exact token ID. Choices always append the selected ID. New prompts are tokenized again when you run them.
 5. Use the prompt’s reset arrow to discard edits or remove generated tokens. With no edits or generated tokens, it clears the input.
 
+## What can “it” see?
+
+Open the [lion and river experiment](https://saarthios.space/playground/?example=lion) or choose it in **Examples**. Switch between “could not swim” and “was too deep”. The likely referent changes for a reader. At “it”, GPT-2 has seen the same prefix both times, so all 144 attention rows there are identical. Choose a later query to inspect how it uses the rest of the sentence.
+
+For your own prompt, select a query on the left and an earlier key on the right, or click a matrix cell. **Compare heads** shows the weight for that pair in each layer and head, the arithmetic mean and the three largest weights. Select a cell to change the inspector. Brightness is scaled to the largest weight for that pair. The mean is a display statistic. The model combines the heads’ value mixtures with a learned projection. A weight cannot tell you the probability that two words refer to the same thing.
+
+Open **GPT-2 Small** in the header for the tokenizer, learned embeddings, architecture and browser runtime.
+
 ## Inspect a prediction
 
 - **Tokens** shows byte-pair encoding pieces and IDs. A dot marks a space in detailed token tables. A token may encode only part of a Unicode character. In that case the chip shows its bytes and the combined prompt decodes the entire sequence.

@@ -2,7 +2,7 @@ import { Decoder, type Trace } from './decoder'
 import { Tokenizer } from './tokenizer'
 import { readAsset } from './assets'
 export type Request =
-  | { type: 'run'; seq: number; layer: number; head: number; ids?: number[]; text?: string }
+  | { type: 'run'; seq: number; layer: number; head: number; ids?: number[]; text?: string; at?: number }
   | { type: 'inspect'; seq: number; layer: number; head: number; at: number }
 
 export type Prediction = { ids: number[]; text: string; logits: Float32Array; ms: number; trace: Trace }
@@ -33,7 +33,7 @@ async function start(base: string) {
         const start = performance.now()
         const ids = data.ids ?? tokenizer.encode(data.text!)
         const logits = model.predict(ids)
-        const trace = model.inspect(layer, head, ids.length - 1)
+        const trace = model.inspect(layer, head, data.at ?? ids.length - 1)
         send({
           type: 'result',
           seq,

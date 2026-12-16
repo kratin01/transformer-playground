@@ -119,8 +119,8 @@ function Lesson({
               <b>
                 {ids.length} {ids.length === 1 ? 'token' : 'tokens'}
               </b>
-              . A token can be a word, part of a word or punctuation. GPT-2 looks up an ID for each
-              piece.
+              . A token can be a word, part of a word or punctuation. GPT-2 looks up an ID for each piece
+              with its byte-level BPE tokenizer.
             </p>
           )}
           <div className="example-data">
@@ -136,8 +136,8 @@ function Lesson({
       {stage === 1 && (
         <>
           <p>
-            The ID for {piece(at)} retrieves 768 numbers. GPT-2 adds a second set of numbers for position{' '}
-            {at + 1}, so the same word can look different in another spot.
+            GPT-2 looks up 768 numbers for {piece(at)} in its own embedding table. It adds a learned
+            vector for position {at + 1}, so the same word can look different in another spot.
           </p>
           <div className="example-data">
             <div className="visual-line sums">
@@ -171,7 +171,7 @@ function Lesson({
                 in this head is {key === at ? 'to itself' : <>to {piece(key)}</>}.
               </>
             )}{' '}
-            The weights decide how much of each value vector to mix in.
+            The weights blend value vectors. A strong link alone can’t tell you what a word refers to.
           </p>
           <div className="example-data">
             <div className="visual-line">

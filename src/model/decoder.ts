@@ -30,6 +30,8 @@ export type Trace = {
   head: number
   at: number
   matrix: Vector[]
+  // One causal row per head at the inspected position, grouped by layer.
+  headRows: Vector[]
   block: Block
   token: Vector
   position: Vector
@@ -238,6 +240,7 @@ export class Decoder {
       const row = blocks[layer].attention
       return row.slice(head * (i + 1), (head + 1) * (i + 1))
     })
-    return { layer, head, at, token, position, block: blocks[layer], matrix, final }
+    const headRows = blocks.map((b) => b.attention)
+    return { layer, head, at, token, position, block: blocks[layer], matrix, headRows, final }
   }
 }

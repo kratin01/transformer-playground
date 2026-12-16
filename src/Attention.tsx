@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Grid3X3, Waypoints, MousePointer2, ArrowUpRight, ChevronDown, CircleHelp } from 'lucide-react'
+import {
+  Grid3X3,
+  Waypoints,
+  MousePointer2,
+  ArrowUpRight,
+  ChevronDown,
+  CircleHelp,
+  LayoutGrid,
+} from 'lucide-react'
 import { colors, percent, tone, word, label } from './utils'
 import type { Trace } from './model/decoder'
 
@@ -9,6 +17,9 @@ export type ViewProps = {
   trace: Trace
   inspect: (layer: number, head: number, at: number) => void
   open: (name: 'qkv' | 'guide') => void
+  compare: (query: number, key?: number) => void
+  comparing: boolean
+  compareTarget?: number
 }
 export function Selector({
   title,
@@ -36,13 +47,24 @@ export function Selector({
   )
 }
 
-type Focus = { side: 0 | 1; i: number }
-export function Attention({ ids, labels, trace, inspect, open }: ViewProps) {
+type Focus = { side: 0 | 1; i: number; key?: number }
+export function Attention({
+  ids,
+  labels,
+  trace,
+  inspect,
+  open,
+  compare,
+  comparing,
+  compareTarget,
+}: ViewProps) {
   const { layer, head, matrix } = trace
   const [grid, setGrid] = useState(false)
   const [hover, setHover] = useState<Focus | null>(null)
-  const [pin, setPin] = useState<Focus | null>(null)
-  const focus = hover || pin
+  const [savedPin, setPin] = useState<Focus | null>(null)
+  // A shorter prompt can arrive before the effect that clears the previous selection.
+  const pin = savedPin && savedPin.i < ids.length ? savedPin : null
+  const focus = pin || hover
   const ref = useRef<HTMLDivElement>(null)
   const n = ids.length
   useEffect(() => {
@@ -52,6 +74,37 @@ export function Attention({ ids, labels, trace, inspect, open }: ViewProps) {
     setPin(null)
     setHover(null)
   }, [ids, grid])
+  useEffect(() => {
+    if (!comparing) return
+    setHover(null)
+    const row = matrix[trace.at]
+    const key =
+      compareTarget === undefined ? row.indexOf(Math.max(...row)) : Math.min(compareTarget, trace.at)
+    setPin({ side: 0, i: trace.at, key })
+    const el = ref.current!
+    if (!grid) el.scrollTop = ((trace.at + 0.5) * el.scrollHeight) / n - el.clientHeight / 2
+    else {
+      el.scrollTop = ((trace.at + 1) * el.scrollHeight) / (n + 1) - el.clientHeight / 2
+      el.scrollLeft = 80 + ((key + 0.5) * (el.scrollWidth - 80)) / n - el.clientWidth / 2
+    }
+  }, [ids, comparing, trace.at, grid, n, compareTarget, matrix])
+  function choose(side: 0 | 1, i: number) {
+    if (side === 1 && pin?.side === 0) {
+      if (i <= pin.i) compare(pin.i, i)
+      return
+    }
+    if (pin?.i === i && pin.side === side) setPin(null)
+    else {
+      setPin({ i, side })
+      if (side === 0) inspect(layer, head, i)
+    }
+  }
+  const query = pin?.side === 0 ? pin.i : pin?.side === 1 ? Math.max(pin.i, trace.at) : trace.at
+  const next = ids
+    .slice(query + 1, query + 5)
+    .map((id) => labels[id])
+    .join('')
+    .trim()
   const match = (i: number, j: number) => !focus || (focus.side === 0 ? focus.i === i : focus.i === j)
   const description = (i: number, j: number) =>
     word(labels[ids[i]]) + ' → ' + word(labels[ids[j]]) + ' · ' + percent(matrix[i][j])
@@ -76,11 +129,19 @@ export function Attention({ ids, labels, trace, inspect, open }: ViewProps) {
               style={tone(i)}
             >
               <button
-                title={label(labels[id], id, i)}
+                title={
+                  pin?.side === 0 && side === 1
+                    ? i <= pin.i
+                      ? 'Compare this connection across all 144 heads'
+                      : 'Hidden from the selected query'
+                    : label(labels[id], id, i)
+                }
+                aria-label={(side === 0 ? 'Query ' : 'Key ') + (i + 1) + ' · ' + word(labels[id])}
+                disabled={side === 1 && pin?.side === 0 && i > pin.i}
                 aria-pressed={pin?.i === i && pin.side === side}
                 onMouseEnter={() => setHover({ i, side })}
                 onMouseLeave={() => setHover(null)}
-                onClick={() => setPin(pin?.i === i && pin.side === side ? null : { i, side })}
+                onClick={() => choose(side, i)}
               >
                 <span>{word(labels[id])}</span>
               </button>
@@ -123,6 +184,34 @@ export function Attention({ ids, labels, trace, inspect, open }: ViewProps) {
           </div>
         </div>
       </div>
+      <div className="attention-note">
+        <span>
+          {pin?.side === 0 ? (
+            <>
+              {pin.key !== undefined ? (
+                <b className="pair-summary mono">{description(query, pin.key)}</b>
+              ) : (
+                <>
+                  <b>“{word(labels[ids[query]])}”</b> sees{' '}
+                  {query === 0 ? 'only itself' : 'tokens 1–' + (query + 1)}.
+                </>
+              )}
+              {next && (
+                <>
+                  {' '}
+                  “{next}
+                  {n - query > 5 ? '…' : ''}” is hidden.
+                </>
+              )}
+            </>
+          ) : (
+            'Each head mixes token values. Weights alone can’t tell you what a pronoun refers to.'
+          )}
+        </span>
+        <button className="text-link" onClick={() => compare(query, pin?.side === 1 ? pin.i : pin?.key)}>
+          <LayoutGrid size={14} /> Compare heads
+        </button>
+      </div>
       <div className={'flow-area' + (grid ? ' as-grid' : '')}>
         {!grid && (
           <div className="flow-title">
@@ -134,7 +223,10 @@ export function Attention({ ids, labels, trace, inspect, open }: ViewProps) {
           {grid ? (
             <div
               className="heatmap"
-              style={{ gridTemplateColumns: '80px repeat(' + n + ', minmax(54px, 1fr))' }}
+              style={{
+                minWidth: 80 + 57 * n,
+                gridTemplateColumns: '80px repeat(' + n + ', minmax(54px, 1fr))',
+              }}
             >
               <div className="axis">Q ↓ K →</div>
               {ids.map((id, i) => (
@@ -153,16 +245,21 @@ export function Attention({ ids, labels, trace, inspect, open }: ViewProps) {
                         –
                       </span>
                     ) : (
-                      <span
+                      <button
                         key={j}
-                        title={description(i, j)}
+                        className={
+                          pin?.side === 0 && pin.i === i && pin.key === j ? 'pair-cell' : undefined
+                        }
+                        title={description(i, j) + ' · Compare all heads'}
+                        aria-label={'Compare ' + (i + 1) + ' to ' + (j + 1) + ' · ' + description(i, j)}
+                        onClick={() => compare(i, j)}
                         style={{
                           background: 'rgba(98,226,189,' + (0.045 + Math.sqrt(row[j]) * 0.95) + ')',
                           color: row[j] > 0.29 ? '#052b22' : undefined,
                         }}
                       >
                         {(100 * row[j]).toFixed(1)}%
-                      </span>
+                      </button>
                     ),
                   )}
                 </div>
@@ -232,10 +329,12 @@ export function Attention({ ids, labels, trace, inspect, open }: ViewProps) {
         <span>
           <MousePointer2 size={14} />
           {grid
-            ? 'Each row sums to 100% before rounding.'
-            : pin
-              ? 'Click the selected token to release it.'
-              : 'Hover a token to trace attention'}
+            ? 'Rows sum to 100%. Click a cell to compare heads.'
+            : pin?.side === 0
+              ? 'Click a key to compare. Click the query to release.'
+              : pin
+                ? 'Click the selected key to release it.'
+                : 'Select a query, then a key to compare heads.'}
         </span>
         <button className="text-link" onClick={() => open('qkv')}>
           Inspect Q, K, V <ArrowUpRight size={14} />

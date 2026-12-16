@@ -153,8 +153,9 @@ export function Explorer(
             <>
               <h2>Tokenization</h2>
               <p>
-                Byte-pair encoding splits text into reusable pieces. Each has a vocabulary ID. A dot
-                marks a space, ↵ marks a newline, and partial UTF-8 bytes appear in hex.
+                GPT-2’s byte-level byte-pair encoding (BPE) splits text into pieces from a vocabulary of
+                50,257 IDs. A dot marks a space, ↵ marks a newline, and partial UTF-8 bytes appear in
+                hex.
               </p>
               <table>
                 <thead>
@@ -206,8 +207,8 @@ export function Explorer(
                 <Position {...props} />
               </div>
               <p>
-                The model adds a learned position to the token’s 768 numbers. The sum becomes the input
-                to layer 1.
+                GPT-2 uses its own learned embeddings. It looks up 768 values for this token ID and adds
+                768 values for its absolute position. The sum enters layer 1.
               </p>
               <Vector name={'Token · ID ' + ids[t.at]} values={t.token} />
               <Vector name={'Position · index ' + t.at} values={t.position} />

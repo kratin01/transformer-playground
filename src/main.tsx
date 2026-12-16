@@ -5,6 +5,7 @@ import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
 import './details.css'
 import './walkthrough.css'
+import './comparison.css'
 import App from './App'
 
 createRoot(document.getElementById('root')!).render(<App />)

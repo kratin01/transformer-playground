@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { Decoder, LIMIT, softmax } from '../src/model/decoder'
 import { Tokenizer } from '../src/model/tokenizer'
 import { defaults, distribution, pick, rank } from '../src/model/distribution'
+import { compareHeads, lionPrompts, noun, pronoun } from '../src/model/comparison'
 
 const read = async (name: string) => new Uint8Array(await readFile('public/model/' + name)).buffer
 const tokenizer = new Tokenizer(JSON.parse(new TextDecoder().decode(await read('tokenizer.json'))))
@@ -51,6 +52,44 @@ test('all 144 attention heads are causal and normalized', () => {
         assert.ok(row.every((x) => x >= 0 && x <= 1))
       })
     }
+})
+test('compare reads the same it → lion weights as all 144 individual attention matrices', () => {
+  const input = tokenizer.encode('the lion never cross the river beacuse it cannot swim')
+  assert.deepEqual(
+    input.slice(6, 10).map((id) => tokenizer.labels[id]),
+    [' be', 'ac', 'use', ' it'],
+  )
+  engine.predict(input)
+  const trace = engine.inspect(11, 11, 9)
+  const stats = compareHeads(trace, 1)
+  assert.equal(stats.cells.length, 144)
+  for (const c of stats.cells) assert.equal(c.weight, engine.inspect(c.layer, c.head, 9).matrix[9][1])
+  close(trace.matrix[9][1], 0.094932, 0.00001)
+  close(stats.ranked[0].weight, 0.205984)
+  close(stats.mean, 0.029485)
+  assert.equal(stats.count, 0)
+  assert.throws(() => compareHeads(trace, 10), RangeError)
+  const first = compareHeads(engine.inspect(0, 0, 0), 0)
+  assert.equal(first.mean, 1)
+  assert.equal(first.count, 144)
+})
+test('the lion demo changes the ending and next prediction, preserving every attention weight at it', async () => {
+  const [a, b] = lionPrompts.map((s) => tokenizer.encode(s))
+  assert.deepEqual(a.slice(0, pronoun + 1), b.slice(0, pronoun + 1))
+  assert.equal(tokenizer.labels[a[pronoun]], ' it')
+  assert.equal(tokenizer.labels[a[noun]], ' lion')
+  const logits = engine.predict(a)
+  const trace = engine.inspect(11, 11, pronoun)
+  const result = compareHeads(trace, noun)
+  assert.equal(result.count, 3)
+  close(result.ranked[0].weight, 0.73046)
+  assert.deepEqual([result.ranked[0].layer, result.ranked[0].head], [4, 3])
+  // Recompute the prefix independently to avoid relying on cache reuse.
+  engine.predict([0])
+  assert.notDeepEqual(engine.predict(b), logits)
+  const other = engine.inspect(11, 11, pronoun)
+  assert.deepEqual(trace.headRows, other.headRows)
+  assert.notDeepEqual(trace.matrix.at(-1), other.matrix.at(-1))
 })
 test('visible values match QK softmax, value mixing, residuals and adjacent layers', () => {
   engine.predict(ids)

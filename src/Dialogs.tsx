@@ -215,9 +215,16 @@ export function Guide() {
       <h3>3. Read the connections</h3>
       <p>
         Each query on the left looks at keys on the right, up to its own position. Thicker, brighter
-        lines mean more attention. Hover or click a token to isolate its connections. Matrix view shows
-        every weight, including very small ones hidden in the flow. Attention alone does not explain a
-        prediction.
+        lines mean that this head gives more weight to a value vector. Select a query, then a key to
+        compare that pair across 12 layers and 12 heads per layer. You can also click a matrix cell. The
+        mean is a summary for comparison. GPT-2 combines each head’s output through a learned projection.
+      </p>
+      <h3>Why might “it” pay little attention to “lion”?</h3>
+      <p>
+        Pick the lion and river example. At “it”, the model has yet to see “could not swim” or “was too
+        deep”. Its attention at “it” is identical for both endings. Later positions can use those clues.
+        A large weight shows how one head mixes information, and doesn’t prove that GPT-2 resolved the
+        pronoun. Earlier layers may already have mixed in information from other words.
       </p>
       <h3>4. Choose a continuation</h3>
       <p>
@@ -237,20 +244,45 @@ export function Guide() {
 export function ModelInfo() {
   return (
     <div className="guide">
-      <h3>GPT-2 Small · 124M parameters</h3>
+      <h3>OpenAI GPT-2 Small · 124.4M parameters</h3>
       <p>
         This open-weight English text completion model predicts what might come next. It can repeat
         itself, be incorrect or produce biased text. It isn’t trained to follow chat instructions.
       </p>
-      <p>
-        Transformer Playground runs a compressed 8-bit copy inside this browser. Its probabilities can
-        differ from full precision. Positional embeddings and hidden states use 32-bit floats. The
-        browser worker caches previous positions for fast stepping.
-      </p>
-      <p>
-        12 layers · 12 heads per layer · 768 dimensions · 50,257 tokens in the vocabulary. The playground
-        caps the sequence at 128 tokens to keep the inspector responsive.
-      </p>
+      <dl className="model-facts">
+        <dt>Tokenizer</dt>
+        <dd>
+          GPT-2 byte-level byte-pair encoding (BPE). It starts from bytes and merges frequent pairs. The
+          vocabulary has 50,257 IDs.
+        </dd>
+        <dt>Embeddings</dt>
+        <dd>
+          GPT-2 has its own learned tables. Each token ID retrieves 768 numbers. The model adds 768
+          learned values for its absolute position.
+        </dd>
+        <dt>Attention</dt>
+        <dd>
+          12 decoder layers × 12 causal heads. Each head uses 64 numbers per query, key and value. A
+          token can read itself and earlier positions.
+        </dd>
+        <dt>MLP</dt>
+        <dd>Each layer expands 768 values to 3,072, applies GELU and projects back to 768.</dd>
+        <dt>Output</dt>
+        <dd>
+          The last position is normalized and scored against the same token embedding table. Softmax
+          turns scores into next-token probabilities.
+        </dd>
+        <dt>Context</dt>
+        <dd>
+          GPT-2 supports 1,024 positions. This inspector keeps up to 128 tokens, including generated
+          ones, to limit memory use.
+        </dd>
+        <dt>Runtime</dt>
+        <dd>
+          Browser worker with WebAssembly acceleration. The 8-bit weights take 127.7 MB. Positions and
+          hidden states use 32-bit floats. Compression can change the scores.
+        </dd>
+      </dl>
       <p>
         Prompts stay in this tab. Refresh to clear the session. No cloud API, account or database is
         used.
@@ -258,6 +290,13 @@ export function ModelInfo() {
       <div className="row">
         <a href="https://huggingface.co/openai-community/gpt2" target="_blank" rel="noreferrer">
           Model card ↗
+        </a>
+        <a
+          href="https://huggingface.co/openai-community/gpt2/blob/607a30d783dfa663caf39e06633721c8d4cfcd7e/tokenizer.json"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Tokenizer ↗
         </a>
         <a href="./GPT2-LICENSE.txt" target="_blank" rel="noreferrer">
           GPT-2 license ↗
