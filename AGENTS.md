@@ -11,6 +11,10 @@ Start here if this is the only file you received. The owner wants beginners to s
 
 ## A two-minute tour
 
+The front page opens **Visual Journey**. Drag the map, click a part, or play the sequence. Run model starts at Tokens. The tour pauses for a question about what the selected position can see, then hands control back at Output. Test [the lion question](https://transformerplayground.store/?mode=journey&example=lion) as well as the older comparison link. `?mode=explore` and `?mode=guided` are still available. The URL contains only mode, model or a preset name. Keep personal text in the tab.
+
+The 3D diagram uses projected SVG shapes, with real sampled values and simplified dimensions. Each side path adds earlier information back. The overview expands one layer and also shows the full stack. `firstInput` is the selected piece entering layer one. `layerSamples` keeps its first 96 output values at each layer. `readout` always comes from GPT-2’s final position or BERT’s blank, even when following another piece. Changing a head or replaying the journey reads the saved calculation. Choosing a different continuation triggers a fresh prediction. Swapping the last generated piece compares the two top guesses and keeps the prefix intact.
+
 1. **GPT-2 · Continue text** starts with “A small robot walked into the”. Pick “room” and see the next guess. Undo and choose “office”. The results should differ. Step adds one piece. Auto repeats the operation.
 2. **BERT · Fill a blank** starts with “The ___ was barking loudly.” Select “dog” to preview the whole sentence. Change “barking” to “ringing” and try again. The leading guess becomes “phone”. Only one blank is supported, written as three underscores or `[MASK]`. It represents one vocabulary piece, which may be smaller than a word.
 3. **Guided** reveals Tokens → Embeddings → Attention → Refine → Output. Each run calculates the result once. Playback reveals those saved intermediate values. Pausing or replaying should not generate more text.
@@ -50,6 +54,7 @@ Both use 64 values per attention head. The inspector limits sequences to 128 pie
 | If the task concerns | Start with |
 | --- | --- |
 | Model switching, input, predictions, undo, loading | `src/App.tsx` |
+| Journey lessons, camera, diagrams, timing and chapter logic | `src/VisualJourney.tsx`, `src/JourneyScene.tsx`, `src/journey.ts`, `src/journey.css` |
 | Guided stage timing and pausing | `src/tour.ts`, `src/Walkthrough.tsx` |
 | Explanations, model details, scores, token lists | `src/Explorer.tsx`, `src/Dialogs.tsx` |
 | Connections, matrix, comparison and lion example | `src/Attention.tsx`, `src/CompareHeads.tsx`, `src/model/comparison.ts` |
@@ -84,6 +89,7 @@ Both conversion scripts pin the source revision and verify hashes. Prepared weig
 
 ## Before handing back changes
 
+- Check the Journey at laptop and phone widths. Try the lion ending swap and the strongest link. The first keeps the weight unchanged. The second selects a different head. In BERT try the barking and ringing example. In GPT-2 try the robot prompt, compare room with office and undo. Keep one-token and long prompts usable.
 - Run `npm test`, `npm run build` and `git diff --check`. Test both tasks, both themes and Guided playback. Try a long input, a one-piece input, a missing blank, two blanks and switching models while loading.
 - Verify that a BERT-only page requests BERT weights and the shared `model/dot.wasm`. GPT-2 should skip BERT weights. Test a new prompt after loading with the local static server stopped.
 - Keep model-specific dimensions and row lengths. The last BERT key can be to the right of its query. Check that selecting another head keeps that key. Rows sum to one before rounding. Preserve real scores, even when the result is surprising.

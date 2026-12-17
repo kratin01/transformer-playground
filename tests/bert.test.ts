@@ -5,6 +5,7 @@ import { Bert } from '../src/model/bert'
 import { WordPiece, MASK, bertExamples, fillBlank } from '../src/model/wordpiece'
 import { softmax } from '../src/model/decoder'
 import { compareHeads, selectedKey } from '../src/model/comparison'
+import { question } from '../src/journey'
 
 const read = async (name: string) =>
   new Uint8Array(await readFile('public/' + (name === 'dot.wasm' ? 'model/' : 'bert/') + name)).buffer
@@ -12,6 +13,25 @@ const tokenizer = new WordPiece(new TextDecoder().decode(await read('vocab.txt')
 const engine = await Bert.load(read, () => {})
 const predict = (s: string) => softmax(engine.predict(tokenizer.encode(s)))
 const best = (p: Float32Array) => tokenizer.labels[p.indexOf(Math.max(...p))]
+
+test('Journey keeps the blank as the output even when following another piece', () => {
+  for (const [i, example] of bertExamples.slice(0, 2).entries()) {
+    const input = tokenizer.encode(example)
+    engine.predict(input)
+    const words = input.map((id) => tokenizer.labels[id])
+    const mask = engine.inspect(0, 0, input.indexOf(MASK))
+    const probe = question(mask, words)
+    assert.equal(words[probe.target], i ? 'ringing' : 'barking')
+    assert.equal(probe.allowed, true)
+    const trace = engine.inspect(3, 7, probe.target)
+    assert.deepEqual(trace.readout, mask.final)
+    assert.deepEqual(trace.firstInput, engine.inspect(0, 0, probe.target).block.input)
+    assert.equal(trace.layerSamples.length, 4)
+    trace.layerSamples.forEach((sample, l) =>
+      assert.deepEqual(sample, engine.inspect(l, 0, probe.target).block.output.slice(0, 96)),
+    )
+  }
+})
 
 test('BERT lowercases, splits words, handles accents and finds exactly one blank', () => {
   assert.deepEqual(

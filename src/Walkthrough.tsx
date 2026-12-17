@@ -10,28 +10,38 @@ import {
   Play,
   RotateCcw,
   SkipForward,
+  Box,
 } from 'lucide-react'
 import { type ViewProps } from './Attention'
 import { durations, OUTPUT, type Tour, type TourAction } from './tour'
 import { percent, tone, visible, word } from './utils'
 import { stages } from './Explorer'
 
-export function ModeSwitch({ guided, change }: { guided: boolean; change: (on: boolean) => void }) {
+import type { Mode } from './journey'
+export function ModeSwitch({ mode, change }: { mode: Mode; change: (mode: Mode) => void }) {
   return (
     <div role="group" aria-label="Playground mode" className="seg mode-switch">
       <button
-        className={!guided ? 'active' : ''}
-        aria-pressed={!guided}
-        onClick={() => change(false)}
+        className={mode === 'journey' ? 'active' : ''}
+        aria-pressed={mode === 'journey'}
+        onClick={() => change('journey')}
+        title="Fly through a real prediction"
+      >
+        <Box size={16} /> Visual Journey
+      </button>
+      <button
+        className={mode === 'explore' ? 'active' : ''}
+        aria-pressed={mode === 'explore'}
+        onClick={() => change('explore')}
         title="Inspect any stage at your own pace"
       >
         <MousePointer2 size={15} />
         Explore
       </button>
       <button
-        className={guided ? 'active' : ''}
-        aria-pressed={guided}
-        onClick={() => change(true)}
+        className={mode === 'guided' ? 'active' : ''}
+        aria-pressed={mode === 'guided'}
+        onClick={() => change('guided')}
         title="Watch the five stages of a prediction"
       >
         <CirclePlay size={16} />

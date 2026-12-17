@@ -214,6 +214,12 @@ export function Guide() {
       </p>
       <h3>Follow one guess</h3>
       <p>
+        Visual Journey starts with a map. Play it or choose a chapter. Drag the model to turn it, select
+        a token to follow, and try the question about which clues it can use. Output lets you choose a
+        new piece or fill a blank. The colored tiles show a sample of the numbers for the selected piece.
+        The shapes are a diagram, so their sizes aren’t parameter counts.
+      </p>
+      <p>
         Choose Guided and press Run model. The model finishes its calculation first. The tour then shows
         the steps at reading speed. Pause to look closer, or switch to Explore to move freely.
       </p>

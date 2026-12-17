@@ -110,6 +110,9 @@ export class Bert {
       matrix,
       headRows: blocks.map((b) => b.attention),
       segment: this.segment,
+      firstInput: blocks[0].input,
+      readout: this.positions[this.maskAt].final,
+      layerSamples: blocks.map((b) => b.output.slice(0, 96)),
       maskAt: this.maskAt,
     }
   }

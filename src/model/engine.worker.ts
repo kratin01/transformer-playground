@@ -3,8 +3,18 @@ import { Tokenizer } from './tokenizer'
 import { readAsset } from './assets'
 import { Bert } from './bert'
 import { WordPiece, MASK } from './wordpiece'
+import { subject } from '../journey'
 export type Request =
-  | { type: 'run'; seq: number; layer: number; head: number; ids?: number[]; text?: string; at?: number }
+  | {
+      type: 'run'
+      seq: number
+      layer: number
+      head: number
+      ids?: number[]
+      text?: string
+      at?: number
+      follow?: boolean
+    }
   | { type: 'inspect'; seq: number; layer: number; head: number; at: number }
 
 export type Prediction = { ids: number[]; text: string; logits: Float32Array; ms: number; trace: Trace }
@@ -44,7 +54,14 @@ async function start(base: string, bert: boolean) {
         const start = performance.now()
         const ids = data.ids ?? tokenizer.encode(data.text!)
         const logits = model.predict(ids)
-        const trace = model.inspect(layer, head, data.at ?? (bert ? ids.indexOf(MASK) : ids.length - 1))
+        const at =
+          data.at ??
+          (bert
+            ? ids.indexOf(MASK)
+            : data.follow
+              ? subject(ids.map((id) => tokenizer.labels[id]))
+              : ids.length - 1)
+        const trace = model.inspect(layer, head, at)
         send({
           type: 'result',
           seq,

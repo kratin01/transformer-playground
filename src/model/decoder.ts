@@ -26,6 +26,9 @@ export type Block = {
 }
 export type Position = { id: number; token: Vector; position: Vector; blocks: Block[]; final: Vector }
 export type Trace = {
+  firstInput: Vector
+  readout: Vector
+  layerSamples: Vector[]
   segment?: Vector
   maskAt?: number
   layer: number
@@ -255,6 +258,19 @@ export class Decoder {
       return row.slice(head * (i + 1), (head + 1) * (i + 1))
     })
     const headRows = blocks.map((b) => b.attention)
-    return { layer, head, at, token, position, block: blocks[layer], matrix, headRows, final }
+    return {
+      layer,
+      head,
+      at,
+      token,
+      position,
+      block: blocks[layer],
+      matrix,
+      headRows,
+      final,
+      firstInput: blocks[0].input,
+      readout: this.positions.at(-1)!.final,
+      layerSamples: blocks.map((b) => b.output.slice(0, 96)),
+    }
   }
 }

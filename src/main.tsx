@@ -7,6 +7,7 @@ import './details.css'
 import './walkthrough.css'
 import './comparison.css'
 import './tasks.css'
+import './journey.css'
 import App from './App'
 
 createRoot(document.getElementById('root')!).render(<App />)

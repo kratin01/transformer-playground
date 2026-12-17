@@ -6,6 +6,9 @@ Write a sentence and see how a model makes a guess. Both models run in your brow
 
 ## Try it
 
+- **Visual Journey** opens on an interactive model diagram. Drag to change the angle, click a part or press **Play journey**. Follow a text piece from its dictionary number to the layers that update it. The tour pauses so you can guess which words it can see. The tiles show samples of real model values. The diagram simplifies their size and layout.
+- **[Lion & river](https://transformerplayground.store/?mode=journey&example=lion)** asks whether “it” can see “swim”. Try the other ending, then switch to the head that gives “lion” the most attention. These are two different experiments.
+- **Compare continuations** in GPT-2. Go to Output, choose “room” for the opening robot prompt and try “office” instead. The two rows compare the top guess after each choice. Swapping the final token preserves everything before it.
 - **GPT-2** adds one piece at a time. Enter “A small robot walked into the”. Choose “room”, undo, then choose “office”. Notice how the next suggestion changes.
 - **BERT** reads both sides of a blank. Enter “The ___ was barking loudly.” Then replace “barking” with “ringing”. Click a suggestion to see it in the sentence. Use a single blank written as `___` or `[MASK]`. The missing piece can be part of a word.
 - **Guided** shows five steps. The model splits text into pieces, looks up a list of numbers for each one, shares clues between pieces, updates the numbers and ranks guesses. Pause or replay the tour. **Explore** opens the same steps in any order.

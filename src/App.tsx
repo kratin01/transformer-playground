@@ -34,7 +34,7 @@ import {
 } from 'lucide-react'
 import { type Prediction, type Reply, type Request } from './model/engine.worker'
 import { LIMIT } from './model/decoder'
-import { defaults, distribution, pick, rank } from './model/distribution'
+import { defaults, distribution, pick, rank, type Choice } from './model/distribution'
 import { EOS } from './model/tokenizer'
 import { examples, label, percent, tone, word } from './utils'
 import { Explorer, QKV } from './Explorer'
@@ -43,6 +43,8 @@ import { CompareHeads } from './CompareHeads'
 import { lionPrompts, noun, pronoun } from './model/comparison'
 
 import { bertExamples, fillBlank } from './model/wordpiece'
+import { Journey } from './VisualJourney'
+import { initialMode, lastChapter, type Mode, type Start } from './journey'
 const titles = {
   guide: 'Playground guide',
   qkv: 'How attention works',
@@ -93,6 +95,10 @@ function Playground({
   changeModel: (s: Saved) => void
 }) {
   const demo = !bert && !saved && new URLSearchParams(location.search).get('example') === 'lion'
+  const [mode, setMode] = useState(() => initialMode(location.search))
+  const journey = mode === 'journey'
+  const [route, setRoute] = useState<Start>({ chapter: demo ? 3 : 0, play: false })
+  const restart = (chapter = 0, play = false) => setRoute({ chapter, play })
   const initialPrompt = saved?.text ?? (bert ? bertExamples[0] : demo ? lionPrompts[0] : examples[0])
   const modelName = bert ? 'BERT Small' : 'GPT-2 Small'
   const [filled, setFilled] = useState<number>()
@@ -103,7 +109,7 @@ function Playground({
   const [menu, setMenu] = useState(false)
   const [draft, setDraft] = useState(saved?.draft ?? initialPrompt)
   const [target, setTarget] = useState<number | undefined>(demo ? noun : undefined)
-  const lessonPending = useRef(demo)
+  const lessonPending = useRef(demo && !journey)
   const [labels, setLabels] = useState<string[]>([])
   const [progress, setProgress] = useState(0)
   const [retrying, setRetrying] = useState(false)
@@ -121,6 +127,7 @@ function Playground({
   const teaching = guided && stage !== OUTPUT
   const workspace = useRef<HTMLDivElement>(null)
   const [settings, setSettings] = useState(defaults)
+  const [branch, setBranch] = useState<{ other: number; previous?: Choice }>()
   const [auto, setAuto] = useState(0)
   const [copied, setCopied] = useState(false)
   const worker = useRef<Worker | null>(null)
@@ -143,6 +150,7 @@ function Playground({
           type: 'run',
           seq: ++seq.current,
           text: initialPrompt,
+          follow: journey,
           ids: bert ? undefined : saved?.ids,
           layer: demo ? 11 : 0,
           head: demo ? 11 : 0,
@@ -207,14 +215,31 @@ function Playground({
   }, [])
   useLayoutEffect(() => {
     const el = input.current!
-    el.style.height = 'auto'
-    el.style.height = el.scrollHeight + 1 + 'px'
-    el.style.overflowY = el.scrollHeight > 150 ? 'auto' : 'hidden'
-    if (result?.text === draft) el.scrollTop = el.scrollHeight
-  }, [draft, result?.text])
+    let width = -1
+    const resize = () => {
+      if (width === el.clientWidth) return
+      width = el.clientWidth
+      el.style.height = 'auto'
+      el.style.height = el.scrollHeight + 1 + 'px'
+      el.style.overflowY = el.scrollHeight > 150 ? 'auto' : 'hidden'
+      if (result?.text === draft) el.scrollTop = el.scrollHeight
+    }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [draft, result?.text, mode])
   useLayoutEffect(() => {
-    if (chips.current) chips.current.scrollLeft = chips.current.scrollWidth
-  }, [result?.ids])
+    const list = chips.current
+    if (!list) return
+    const focus = list.querySelector<HTMLElement>('.j-current')
+    if (focus) {
+      const chip = focus.getBoundingClientRect(),
+        box = list.getBoundingClientRect()
+      if (chip.left < box.left || chip.right > box.right)
+        list.scrollLeft += chip.left - box.left + (chip.width - box.width) / 2
+    } else list.scrollLeft = list.scrollWidth
+  }, [result?.ids, result?.trace.at, mode])
 
   const ids = result?.ids || []
   const dirty = result?.text !== draft
@@ -245,14 +270,16 @@ function Playground({
     setAuto(0)
     dispatch({ type: 'start' })
   }
-  function changeMode(on: boolean) {
-    if (on === guided) return
+  function changeMode(next: Mode) {
+    if (next === mode) return
+    const on = next === 'guided'
+    setMode(next)
+    if (next === 'journey') restart()
     setAuto(0)
     setMenu(false)
     dispatch({ type: 'mode', guided: on, ready: !!result && !dirty && !busy })
     const url = new URL(location.href)
-    if (on) url.searchParams.set('mode', 'guided')
-    else url.searchParams.delete('mode')
+    url.searchParams.set('mode', next)
     history.replaceState(null, '', url)
   }
   // A manual inspection holds the current stage until the reader presses Play.
@@ -264,7 +291,7 @@ function Playground({
   useLayoutEffect(() => {
     if (busy || !scrollOnRun.current || !workspace.current) return
     scrollOnRun.current = false
-    if (guided && !dirty && !error) {
+    if ((guided || journey) && !dirty && !error) {
       const bounds = workspace.current.getBoundingClientRect()
       if (bounds.bottom > window.innerHeight + 5 || bounds.top < 0) {
         workspace.current.scrollIntoView({
@@ -273,12 +300,33 @@ function Playground({
         })
       }
     }
-  }, [guided, busy, dirty, error])
-  function run(value: string | number[], review = false, lesson = false) {
+  }, [guided, journey, busy, dirty, error])
+  function run(value: string | number[], review = false, lesson = false, destination?: Start) {
     if (busy) return
     setFilled(undefined)
     setCopiedFill(false)
-    lessonPending.current = lesson
+    // Keep one alternative from this exact prefix. Compare only explicit substitutions.
+    if (journey && !bert && Array.isArray(value) && value.length === ids.length + 1) {
+      const other = choices.find((c) => c.id !== value.at(-1) && c.id !== EOS)
+      setBranch(other ? { other: other.id } : undefined)
+    } else if (
+      journey &&
+      !bert &&
+      Array.isArray(value) &&
+      value.length === ids.length &&
+      ids.length > base &&
+      value.at(-1) !== ids.at(-1)
+    ) {
+      setBranch({ other: ids.at(-1)!, previous: choices[0] })
+    } else setBranch(undefined)
+    lessonPending.current = lesson && (!journey || dialog === 'compare')
+    if (journey && dialog !== 'compare') {
+      if (destination) setRoute(destination)
+      else if (typeof value !== 'string') restart(lastChapter)
+      else if (lesson) restart(3)
+      else restart(1, true)
+      scrollOnRun.current = typeof value === 'string'
+    }
     if (guided && !lesson) {
       const stopped = typeof value !== 'string' && (value.at(-1) === EOS || value.length >= LIMIT)
       if (review || stopped) seek(OUTPUT)
@@ -301,6 +349,7 @@ function Playground({
         layer: startLesson ? 11 : layer,
         head: startLesson ? 11 : head,
         text: value,
+        follow: journey,
         at: lesson ? pronoun : undefined,
       })
     } else post({ type: 'run', seq: ++seq.current, layer, head, ids: value })
@@ -379,7 +428,7 @@ function Playground({
     comparing: dialog === 'compare',
   }
   return (
-    <div className={'app' + (light ? ' light' : '')}>
+    <div className={'app' + (light ? ' light' : '') + (journey ? ' journey-on' : '')}>
       <header className="topbar">
         <div className="shell row">
           <div className="brand">
@@ -388,7 +437,7 @@ function Playground({
               Transformer <span>Playground</span>
             </h1>
           </div>
-          <ModeSwitch guided={guided} change={changeMode} />
+          <ModeSwitch mode={mode} change={changeMode} />
           <div className="actions">
             <button
               onClick={() => open('model')}
@@ -436,6 +485,20 @@ function Playground({
               </button>
             </div>
             <div className="actions">
+              {journey && (
+                <button
+                  className="j-experiment"
+                  disabled={busy}
+                  onClick={() =>
+                    bert
+                      ? run(bertExamples[0], false, false, { chapter: 3, play: false })
+                      : run(lionPrompts[0], false, true)
+                  }
+                >
+                  <Sparkles size={14} />
+                  {bert ? 'Barking or ringing?' : 'Lion & river'}
+                </button>
+              )}
               <div className="examples" ref={exampleMenu}>
                 <button
                   className="example"
@@ -588,18 +651,19 @@ function Playground({
                         className={
                           'chip' +
                           (i >= base ? ' generated' : '') +
-                          (bert && result.trace.maskAt === i ? ' masked-blank' : '')
+                          (bert && result.trace.maskAt === i ? ' masked-blank' : '') +
+                          (journey && result.trace.at === i ? ' j-current' : '')
                         }
                         onClick={() => {
                           inspect(result.trace.layer, result.trace.head, i)
-                          seek(1)
+                          if (!journey) seek(1)
                         }}
                         title={label(labels[id], id, i)}
                       >
                         {word(labels[id])}
                       </button>
                     ))}
-                    {!bert && !done && !teaching && (
+                    {!bert && !done && !teaching && !journey && (
                       <button
                         title="Choose the next token"
                         className="unknown"
@@ -620,191 +684,221 @@ function Playground({
 
         {view && result ? (
           <>
-            <div
-              ref={workspace}
-              className={'workspace' + (guided ? ' guided' : '') + (dirty ? ' stale' : '')}
-            >
-              <Explorer
-                {...view}
-                guided={guided}
-                stage={stage}
-                setStage={seek}
-                hold={teaching ? hold : undefined}
-                choices={choices}
-                settings={settings}
-                more={() => open('candidates')}
-              />
-              {teaching ? (
-                <Walkthrough
+            {journey ? (
+              <div ref={workspace} className="journey-anchor">
+                <Journey
                   {...view}
-                  generated={generated}
-                  tour={tour}
-                  dispatch={dispatch}
+                  start={route}
                   blocked={blocked}
-                  seek={seek}
-                  replay={replay}
-                  auto={auto}
-                  stopAuto={() => setAuto(0)}
+                  dirty={dirty}
+                  text={result.text}
+                  choices={choices}
+                  append={append}
+                  branch={generated > 0 && !busy ? branch : undefined}
+                  substitute={() => {
+                    if (branch && !disabled && generated > 0) run([...ids.slice(0, -1), branch.other])
+                  }}
+                  disabled={disabled}
+                  done={done}
+                  completion={completion}
+                  more={() => open('candidates')}
+                  settings={() => open('settings')}
+                  tryExample={(s, chapter) => run(s, false, false, { chapter, play: false })}
+                  step={step}
+                  undo={generated > 0 ? () => run(ids.slice(0, -1), true) : undefined}
+                  explore={(index) => {
+                    changeMode('explore')
+                    seek(index)
+                  }}
                 />
-              ) : (
-                <section className="panel predictions">
-                  {guided && <Finish seek={seek} replay={replay} />}
-                  <div className="row prediction-heading">
-                    <h2>
-                      <ChartNoAxesColumn size={19} />
-                      {bert ? 'Fill the blank' : 'Next token'}
-                    </h2>
-                    {bert ? (
-                      <span className="blank-badge">BERT</span>
-                    ) : (
-                      <button
-                        className="settings"
-                        aria-label="How to choose the next piece"
-                        title="How to choose the next piece"
-                        onClick={() => open('settings')}
-                      >
-                        <SlidersHorizontal size={15} />
-                        {settings.mode === 'greedy' ? 'Top choice' : 'Sample'}
-                        <ChevronDown size={13} />
-                      </button>
-                    )}
-                  </div>
-                  <div className="mini-prompt" aria-live="polite">
-                    {result.text.length > 110 ? '…' + result.text.slice(-110) : result.text}
-                  </div>
-                  <div className="probs">
-                    {done ? (
-                      <div className="completed">
-                        <Check size={28} />
-                        <h2>{ids.length >= LIMIT ? '128-piece limit reached' : 'End of text'}</h2>
-                        <p>Undo the last step or run a new prompt to continue.</p>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="row prob-label">
-                          <span>Token</span>
-                          <span>Chance</span>
-                        </div>
-                        <div className="ranks">
-                          {top.map((c, i) => (
-                            <button
-                              key={c.id}
-                              className={'rank' + (bert && filled === c.id ? ' picked' : '')}
-                              disabled={disabled}
-                              onClick={() => append(c.id)}
-                              title={
-                                (bert ? 'Try ' : 'Add ') +
-                                JSON.stringify(labels[c.id]) +
-                                ' · ID ' +
-                                c.id +
-                                ' · score ' +
-                                c.logit.toFixed(4)
-                              }
-                            >
-                              <span className="rank-id mono">{String(i + 1).padStart(2, '0')}</span>
-                              <span className="choice mono">{word(labels[c.id])}</span>
-                              <span className="meter">
-                                <span style={{ '--ratio': c.p / top[0].p } as CSSProperties} />
-                              </span>
-                              <span className="prob mono">{percent(c.p)}</span>
-                              <Plus size={15} />
-                            </button>
-                          ))}
-                        </div>
-                        <button className="view-all" onClick={() => open('candidates')}>
-                          View all {choices.length.toLocaleString('en-US')} tokens{' '}
-                          <ArrowUpRight size={14} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  {bert ? (
-                    <div className="playback fill-result">
-                      <p aria-live="polite">
-                        {completion || 'Choose a suggestion to see it in the sentence.'}
-                      </p>
-                      {completion ? (
-                        <div className="fill-actions">
-                          <button className="ghost" onClick={() => setFilled(undefined)}>
-                            Clear choice
-                          </button>
-                          <button
-                            className="primary"
-                            onClick={async () => {
-                              try {
-                                await navigator.clipboard.writeText(completion)
-                                setCopiedFill(true)
-                              } catch {
-                                setError('Select the completed sentence to copy it.')
-                              }
-                            }}
-                          >
-                            {copiedFill ? 'Copied' : 'Copy result'}
-                          </button>
-                        </div>
+              </div>
+            ) : (
+              <div
+                ref={workspace}
+                className={'workspace' + (guided ? ' guided' : '') + (dirty ? ' stale' : '')}
+              >
+                <Explorer
+                  {...view}
+                  guided={guided}
+                  stage={stage}
+                  setStage={seek}
+                  hold={teaching ? hold : undefined}
+                  choices={choices}
+                  settings={settings}
+                  more={() => open('candidates')}
+                />
+                {teaching ? (
+                  <Walkthrough
+                    {...view}
+                    generated={generated}
+                    tour={tour}
+                    dispatch={dispatch}
+                    blocked={blocked}
+                    seek={seek}
+                    replay={replay}
+                    auto={auto}
+                    stopAuto={() => setAuto(0)}
+                  />
+                ) : (
+                  <section className="panel predictions">
+                    {guided && <Finish seek={seek} replay={replay} />}
+                    <div className="row prediction-heading">
+                      <h2>
+                        <ChartNoAxesColumn size={19} />
+                        {bert ? 'Fill the blank' : 'Next token'}
+                      </h2>
+                      {bert ? (
+                        <span className="blank-badge">BERT</span>
                       ) : (
                         <button
-                          className="ghost"
-                          onClick={() => run(bertExamples[result.text === bertExamples[0] ? 1 : 0])}
-                          disabled={busy || dirty}
+                          className="settings"
+                          aria-label="How to choose the next piece"
+                          title="How to choose the next piece"
+                          onClick={() => open('settings')}
                         >
-                          {result.text === bertExamples[0]
-                            ? 'Try “ringing” instead'
-                            : 'Try the barking example'}
+                          <SlidersHorizontal size={15} />
+                          {settings.mode === 'greedy' ? 'Top choice' : 'Sample'}
+                          <ChevronDown size={13} />
                         </button>
                       )}
                     </div>
-                  ) : (
-                    <div className="playback">
-                      <p>
-                        {done
-                          ? 'Generation stopped'
-                          : auto
-                            ? 'Auto running · ' + auto + ' steps left'
-                            : guided
-                              ? 'Choose a token to start the next pass'
-                              : 'Click a token above or use the controls'}
-                      </p>
-                      <div className="buttons">
-                        <button
-                          className="ghost undo"
-                          aria-label="Undo last token"
-                          title="Undo last token"
-                          disabled={busy || dirty || generated < 1}
-                          onClick={() => {
-                            setAuto(0)
-                            run(ids.slice(0, -1), true)
-                          }}
-                        >
-                          <Undo2 size={17} />
-                        </button>
-                        <button className="ghost" disabled={disabled || !!auto} onClick={step}>
-                          <StepForward size={17} />
-                          Step
-                        </button>
-                        <button
-                          className="primary"
-                          disabled={disabled && !auto}
-                          onClick={() => setAuto(auto ? 0 : settings.steps)}
-                        >
-                          {auto ? (
-                            <>
-                              <Pause size={15} fill="currentColor" />
-                              Pause
-                            </>
-                          ) : (
-                            <>
-                              <Play size={15} fill="currentColor" />
-                              Auto
-                            </>
-                          )}
-                        </button>
-                      </div>
+                    <div className="mini-prompt" aria-live="polite">
+                      {result.text.length > 110 ? '…' + result.text.slice(-110) : result.text}
                     </div>
-                  )}
-                </section>
-              )}
-            </div>
+                    <div className="probs">
+                      {done ? (
+                        <div className="completed">
+                          <Check size={28} />
+                          <h2>{ids.length >= LIMIT ? '128-piece limit reached' : 'End of text'}</h2>
+                          <p>Undo the last step or run a new prompt to continue.</p>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="row prob-label">
+                            <span>Token</span>
+                            <span>Chance</span>
+                          </div>
+                          <div className="ranks">
+                            {top.map((c, i) => (
+                              <button
+                                key={c.id}
+                                className={'rank' + (bert && filled === c.id ? ' picked' : '')}
+                                disabled={disabled}
+                                onClick={() => append(c.id)}
+                                title={
+                                  (bert ? 'Try ' : 'Add ') +
+                                  JSON.stringify(labels[c.id]) +
+                                  ' · ID ' +
+                                  c.id +
+                                  ' · score ' +
+                                  c.logit.toFixed(4)
+                                }
+                              >
+                                <span className="rank-id mono">{String(i + 1).padStart(2, '0')}</span>
+                                <span className="choice mono">{word(labels[c.id])}</span>
+                                <span className="meter">
+                                  <span style={{ '--ratio': c.p / top[0].p } as CSSProperties} />
+                                </span>
+                                <span className="prob mono">{percent(c.p)}</span>
+                                <Plus size={15} />
+                              </button>
+                            ))}
+                          </div>
+                          <button className="view-all" onClick={() => open('candidates')}>
+                            View all {choices.length.toLocaleString('en-US')} tokens{' '}
+                            <ArrowUpRight size={14} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    {bert ? (
+                      <div className="playback fill-result">
+                        <p aria-live="polite">
+                          {completion || 'Choose a suggestion to see it in the sentence.'}
+                        </p>
+                        {completion ? (
+                          <div className="fill-actions">
+                            <button className="ghost" onClick={() => setFilled(undefined)}>
+                              Clear choice
+                            </button>
+                            <button
+                              className="primary"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(completion)
+                                  setCopiedFill(true)
+                                } catch {
+                                  setError('Select the completed sentence to copy it.')
+                                }
+                              }}
+                            >
+                              {copiedFill ? 'Copied' : 'Copy result'}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            className="ghost"
+                            onClick={() => run(bertExamples[result.text === bertExamples[0] ? 1 : 0])}
+                            disabled={busy || dirty}
+                          >
+                            {result.text === bertExamples[0]
+                              ? 'Try “ringing” instead'
+                              : 'Try the barking example'}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="playback">
+                        <p>
+                          {done
+                            ? 'Generation stopped'
+                            : auto
+                              ? 'Auto running · ' + auto + ' steps left'
+                              : guided
+                                ? 'Choose a token to start the next pass'
+                                : 'Click a token above or use the controls'}
+                        </p>
+                        <div className="buttons">
+                          <button
+                            className="ghost undo"
+                            aria-label="Undo last token"
+                            title="Undo last token"
+                            disabled={busy || dirty || generated < 1}
+                            onClick={() => {
+                              setAuto(0)
+                              run(ids.slice(0, -1), true)
+                            }}
+                          >
+                            <Undo2 size={17} />
+                          </button>
+                          <button className="ghost" disabled={disabled || !!auto} onClick={step}>
+                            <StepForward size={17} />
+                            Step
+                          </button>
+                          <button
+                            className="primary"
+                            disabled={disabled && !auto}
+                            onClick={() => setAuto(auto ? 0 : settings.steps)}
+                          >
+                            {auto ? (
+                              <>
+                                <Pause size={15} fill="currentColor" />
+                                Pause
+                              </>
+                            ) : (
+                              <>
+                                <Play size={15} fill="currentColor" />
+                                Auto
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                )}
+              </div>
+            )}
             <footer>
               <span>
                 <Cpu size={14} /> In your browser <i />{' '}
@@ -871,7 +965,14 @@ function Playground({
               }}
             />
           ) : dialog === 'settings' ? (
-            <Controls settings={settings} update={setSettings} close={() => setDialog(null)} />
+            <Controls
+              settings={settings}
+              update={(next) => {
+                setSettings(next)
+                setBranch(undefined)
+              }}
+              close={() => setDialog(null)}
+            />
           ) : dialog === 'qkv' && view ? (
             <QKV {...view} />
           ) : (

@@ -1,0 +1,983 @@
+.j-note > .j-mini:first-child {
+  margin: 0;
+}
+.j-branches > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.j-branches > div:last-child b {
+  color: var(--mint);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .j-beacon {
+    animation: j-follow 7s ease-in-out infinite;
+    filter: drop-shadow(0 0 7px var(--mint));
+  }
+}
+@keyframes j-follow {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  5% {
+    opacity: 1;
+  }
+  17%,
+  20% {
+    transform: translateY(40px);
+  }
+  34%,
+  37% {
+    transform: translateY(113px);
+  }
+  51%,
+  54% {
+    transform: translateY(188px);
+  }
+  70% {
+    transform: translateY(245px);
+  }
+  85% {
+    transform: translateY(307px);
+    opacity: 1;
+  }
+  95%,
+  100% {
+    transform: translateY(340px);
+    opacity: 0;
+  }
+}
+.journey-on main.shell {
+  padding-top: 16px;
+}
+.journey-on .prompt {
+  padding: 12px 18px;
+  margin-bottom: 14px;
+}
+.journey-on .editor {
+  margin: 8px 0 9px;
+  padding: 6px 8px 6px 15px;
+}
+.journey-on textarea {
+  font-size: clamp(17px, 1.55vw, 22px);
+}
+.journey-on .task-switch button {
+  padding: 5px 11px;
+}
+.journey-on .chip {
+  font-size: 12.5px;
+  padding: 4px 10px;
+}
+.journey-on .j-current {
+  background: color-mix(in srgb, var(--tone) 19%, var(--surface));
+  border-color: var(--tone);
+  box-shadow: inset 0 -2px var(--tone);
+}
+.j-experiment {
+  color: var(--mint);
+  border: 1px solid color-mix(in srgb, var(--mint) 27%, transparent);
+  background: var(--wash);
+  font-size: 12px;
+  font-weight: 560;
+  border-radius: 7px;
+  padding: 7px 10px;
+  margin-right: 9px;
+}
+.j-experiment:hover,
+.j-mini:hover,
+.j-speed:hover {
+  color: var(--mint);
+  background: var(--hover);
+}
+.journey {
+  --j-base: #0e141e;
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  --j-padding: clamp(17px, 1.8vw, 28px);
+}
+.journey-anchor {
+  scroll-margin: 12px;
+}
+.light .journey {
+  --j-base: #f7fafc;
+}
+.j-nav {
+  display: grid;
+  grid-template-columns: 0.85fr 0.9fr 1.29fr 1fr 1.1fr 0.9fr 0.89fr 0.95fr;
+  align-items: center;
+  padding: 10px 17px;
+  gap: 3px;
+  border-bottom: 1px solid var(--border);
+}
+.j-nav button {
+  font-size: 13px;
+  color: var(--sub);
+  min-height: 34px;
+  border-radius: 7px;
+  position: relative;
+  font-weight: 520;
+  gap: 7px;
+  outline-offset: -2px;
+}
+.j-nav button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.j-nav button i {
+  font: 11px/1 var(--mono);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+.j-nav button.visited i {
+  color: var(--mint);
+}
+.j-nav .here,
+.j-nav .here:hover {
+  color: var(--mint);
+  background: var(--wash);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mint) 20%, transparent);
+}
+.j-nav .here i {
+  background: var(--mint);
+  color: var(--on);
+  border-color: transparent;
+}
+.j-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(346px, 1fr);
+  min-height: clamp(419px, calc(100svh - 368px), 660px);
+}
+.j-scene {
+  min-width: 0;
+  position: relative;
+  background:
+    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--c1) 9%, transparent), transparent 60%),
+    radial-gradient(
+      ellipse at 50% 72%,
+      color-mix(in srgb, var(--mint) 6%, transparent),
+      transparent 51%
+    ),
+    radial-gradient(circle, color-mix(in srgb, var(--muted) 15%, transparent) 0.8px, transparent 0.95px)
+      center/20px 20px,
+    var(--j-base);
+  overflow: hidden;
+}
+.j-frame,
+.j-scene-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: 14px;
+  z-index: 2;
+  pointer-events: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.j-frame > span,
+.j-tools,
+.j-scene-info button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.j-tools {
+  gap: 1px;
+  border: 1px solid var(--border);
+  background: var(--field);
+  border-radius: 8px;
+  padding: 2px;
+}
+.j-tools,
+.j-scene-info button {
+  pointer-events: auto;
+}
+.j-tools button {
+  width: 29px;
+  height: 26px;
+  border-radius: 5px;
+  color: var(--sub);
+}
+.j-tools button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.j-scene-info {
+  top: auto;
+  bottom: 12px;
+  font-size: 11px;
+}
+.j-scene-info button {
+  color: var(--mint);
+}
+.j-canvas {
+  width: 100%;
+  height: calc(100% - 67px);
+  position: absolute;
+  left: 0;
+  top: 38px;
+  user-select: none;
+  cursor: grab;
+  touch-action: pan-y;
+  outline-offset: -2px;
+}
+.j-canvas.dragging,
+.j-canvas.dragging * {
+  cursor: grabbing;
+}
+.j-flat {
+  cursor: default;
+}
+.j-compare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.j-compare .j-mini {
+  font-size: 12px;
+  padding: 7px 8px;
+}
+.j-label,
+.j-small-label,
+.j-micro {
+  font: 500 17.5px var(--mono);
+  letter-spacing: -0.3px;
+}
+.j-small-label {
+  font-size: 15.5px;
+}
+.j-micro {
+  font-size: 14px;
+  fill: var(--sub);
+  letter-spacing: 1px;
+}
+.j-caption {
+  font:
+    580 19.5px 'Inter Variable',
+    sans-serif;
+  letter-spacing: -0.6px;
+}
+.j-hit {
+  cursor: pointer;
+  outline-offset: 3px;
+  transition: filter 0.16s ease;
+}
+.j-hit:hover,
+.j-hit:focus-visible {
+  filter: brightness(1.28) drop-shadow(0 0 8px #84d6fd50);
+}
+.light .j-hit:hover,
+.light .j-hit:focus-visible {
+  filter: brightness(0.86) drop-shadow(0 1px 5px #657d9a33);
+}
+.j-lesson {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--mint) 4%, transparent), transparent 41%),
+    var(--surface);
+}
+.j-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: var(--j-padding);
+  flex: 1;
+  align-items: stretch;
+  min-width: 0;
+}
+.j-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.j-status {
+  min-height: 23px;
+}
+.j-overline {
+  font: 500 11.5px var(--mono);
+  letter-spacing: 1.2px;
+  color: var(--mint);
+  text-transform: uppercase;
+}
+.j-copy h2 {
+  font-size: clamp(21px, 1.94vw, 29px);
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+}
+.j-copy p {
+  font-size: 14px;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+.j-copy b {
+  font-weight: 610;
+  color: var(--ink);
+}
+.j-copy button.text-link {
+  font-size: 13px;
+  align-self: flex-start;
+  gap: 5px;
+}
+.j-copy .j-explore {
+  margin-top: auto;
+  color: var(--sub);
+}
+.j-copy .j-explore:hover {
+  color: var(--mint);
+}
+.j-dim,
+.j-focus {
+  color: var(--sub);
+  font-size: 13px;
+}
+.j-facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  padding-block: 13px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  margin: 2px 0;
+}
+.j-facts button {
+  font-size: 11.5px;
+  color: var(--sub);
+  font-weight: 500;
+  flex-direction: column;
+  gap: 5px;
+  padding: 3px;
+}
+.j-facts button + button {
+  border-left: 1px solid var(--border);
+}
+.j-facts strong {
+  font: 500 22px/1 var(--mono);
+  color: var(--c3);
+}
+.j-facts button:nth-child(2) strong {
+  color: var(--c1);
+}
+.j-facts button:last-child strong {
+  color: var(--c2);
+}
+.j-facts button:hover {
+  color: var(--mint);
+}
+.j-focus .selector {
+  min-width: 0;
+  max-width: 65%;
+}
+.j-focus .selector b {
+  max-width: 116px;
+}
+.j-focus > span {
+  flex-shrink: 0;
+}
+.j-skip {
+  margin-top: 3px;
+}
+.j-mini,
+.j-speed {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--sub);
+  background: var(--field);
+  padding: 7px 10px;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 520;
+  min-height: 30px;
+}
+.j-speed {
+  font: 12px var(--mono);
+  min-height: 24px;
+  padding: 3px 8px;
+}
+.j-copy > .j-mini {
+  align-self: flex-start;
+}
+.j-note {
+  border: 1px solid var(--border);
+  background: var(--field);
+  border-radius: 10px;
+  padding: 14px 16px;
+  color: var(--sub);
+  line-height: 1.55;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.j-note svg {
+  vertical-align: middle;
+  margin-right: 3px;
+  color: var(--mint);
+}
+.j-note p,
+.j-note .j-mini {
+  margin-top: 8px;
+}
+.j-copy .j-note p,
+.j-copy details p {
+  font-size: 12.5px;
+}
+.j-note b.j-word {
+  font: 500 15px var(--mono);
+  color: var(--tone);
+}
+.j-note .j-row > span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.j-strip {
+  display: flex;
+  gap: 2px;
+  height: 19px;
+  margin-top: 6px;
+  margin-bottom: 10px;
+}
+.j-strip i {
+  flex: 1;
+  border-radius: 2px;
+}
+.j-strip:last-child {
+  margin-bottom: 0;
+}
+.j-pickers {
+  justify-content: start;
+}
+.j-pickers .selector {
+  flex: 1;
+}
+.j-answers {
+  display: flex;
+  gap: 10px;
+}
+.j-answers button {
+  flex: 1;
+}
+.j-answers [aria-pressed='true'] {
+  background: var(--wash);
+  color: var(--mint);
+  border-color: var(--mint);
+}
+.j-copy details {
+  font-size: 13px;
+  color: var(--sub);
+}
+.j-copy summary {
+  cursor: pointer;
+  line-height: 1.5;
+}
+.j-copy summary:hover {
+  color: var(--ink);
+}
+.j-copy details p {
+  margin-top: 9px;
+}
+.j-copy .j-delta {
+  color: var(--mint);
+  font-size: 13px;
+}
+.j-transport {
+  border-top: 1px solid var(--border);
+  padding: 16px var(--j-padding);
+  position: relative;
+}
+.j-transport .j-row {
+  display: grid;
+  grid-template-columns: 41px 1fr 1fr;
+}
+.j-transport .j-row > button {
+  padding: 0 8px;
+}
+.j-start {
+  width: 100%;
+}
+.j-meter {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 2px;
+  overflow: hidden;
+}
+.j-meter span {
+  display: block;
+  background: var(--mint);
+  width: 100%;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.j-ranks {
+  display: grid;
+  gap: 3px;
+}
+.j-ranks button {
+  display: grid;
+  grid-template-columns: minmax(50px, 1fr) 0.87fr 66px 14px;
+  text-align: left;
+  height: 31px;
+  font: 13px var(--mono);
+  border-radius: 6px;
+  padding-inline: 6px;
+  color: var(--sub);
+}
+.j-ranks button:hover {
+  background: var(--hover);
+}
+.j-ranks button b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.j-ranks button:first-child,
+.j-ranks button:first-child b {
+  color: var(--mint);
+}
+.j-ranks button span {
+  height: 5px;
+  background: var(--dim);
+  border-radius: 4px;
+}
+.j-ranks button i {
+  display: block;
+  background: var(--mint);
+  border-radius: 4px;
+  height: 100%;
+  opacity: 0.6;
+}
+.j-ranks button:first-child i {
+  opacity: 1;
+}
+.j-ranks button em {
+  text-align: right;
+  font-style: normal;
+}
+.j-shield {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--surface) 87%, transparent);
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--sub);
+}
+.j-shield b {
+  font-size: 18px;
+  color: var(--ink);
+}
+.j-shield svg {
+  color: var(--mint);
+}
+.j-pulse {
+  stroke-dasharray: 8 92;
+  animation: j-spark 2.6s linear infinite;
+}
+.j-flight {
+  transform-origin: 380px var(--j-origin);
+  animation: j-zoom 0.65s cubic-bezier(0.18, 0.78, 0.23, 1) both;
+}
+@keyframes j-spark {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+@keyframes j-zoom {
+  from {
+    transform: scale(0.34) translateY(calc(var(--j-origin) - 225px));
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .j-pulse {
+    display: none;
+  }
+  .j-flight {
+    animation: none;
+  }
+  .j-canvas g {
+    transition: none !important;
+  }
+}
+
+@media (max-height: 840px) and (min-width: 761px) {
+  .journey-on main.shell {
+    padding-top: 12px;
+  }
+  .journey-on .prompt {
+    padding-block: 9px 11px;
+    margin-bottom: 12px;
+  }
+  .journey-on .editor {
+    margin-block: 7px;
+  }
+  .j-nav {
+    padding-block: 7px;
+  }
+  .j-body {
+    min-height: clamp(394px, calc(100svh - 304px), 535px);
+  }
+  .j-copy {
+    gap: 10px;
+    padding-block: 16px;
+  }
+  .j-copy p {
+    font-size: 13.5px;
+  }
+  .j-transport {
+    padding-block: 12px;
+  }
+  .j-note {
+    padding: 11px 13px;
+  }
+  .j-facts {
+    padding-block: 11px;
+  }
+  .j-frame {
+    top: 9px;
+  }
+  .j-scene-info {
+    bottom: 9px;
+  }
+  .j-canvas {
+    height: calc(100% - 43px);
+    top: 20px;
+  }
+}
+@media (max-width: 1150px) {
+  .topbar .shell {
+    gap: 8px;
+  }
+  .topbar .brand {
+    font-size: 18px;
+    gap: 6px;
+  }
+  .topbar .brand img {
+    width: 28px;
+  }
+  .topbar .mode-switch button {
+    padding-inline: 10px;
+    white-space: nowrap;
+  }
+  .topbar .guide-link span,
+  .topbar .spec-label,
+  .topbar .divider {
+    display: none;
+  }
+  .topbar .actions {
+    gap: 9px;
+  }
+  .j-nav {
+    padding-inline: 8px;
+  }
+  .j-nav button {
+    font-size: 12px;
+    gap: 4px;
+  }
+}
+@media (min-width: 676px) and (max-width: 955px) {
+  .topbar .brand h1 span {
+    display: block;
+  }
+  .topbar .mode-switch button {
+    padding-inline: 8px;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .topbar .model {
+    padding: 6px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .topbar .brand {
+    font-size: 15px;
+  }
+  .topbar .actions {
+    gap: 4px;
+  }
+  .j-nav button i {
+    display: none;
+  }
+  .j-body {
+    grid-template-columns: minmax(0, 1.65fr) minmax(292px, 1fr);
+  }
+  .j-copy p {
+    font-size: 13px;
+  }
+  .j-facts button {
+    font-size: 10.5px;
+  }
+  .j-scene-info,
+  .j-frame {
+    left: 11px;
+    right: 11px;
+    font-size: 10px;
+  }
+  .j-caption {
+    font-size: 22px;
+  }
+}
+@media (max-width: 820px) {
+  .topbar .mode-switch svg {
+    display: none;
+  }
+  .topbar .mode-switch button {
+    padding-inline: 7px;
+  }
+  .journey-on .task-switch button span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .j-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .j-scene {
+    height: clamp(254px, 67vw, 398px);
+  }
+  .j-canvas {
+    height: calc(100% - 41px);
+    top: 20px;
+  }
+  .j-frame {
+    top: 6px;
+    left: 12px;
+    right: 7px;
+    font-size: 10px;
+  }
+  .j-tools button {
+    width: 26px;
+    height: 24px;
+  }
+  .j-scene-info {
+    left: 10px;
+    right: 10px;
+    bottom: 6px;
+    font-size: 10px;
+  }
+  .j-lesson {
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+  .j-copy {
+    gap: 10px;
+    padding: 14px 17px;
+  }
+  .j-copy p {
+    font-size: 13px;
+  }
+  .j-transport {
+    padding-block: 12px;
+  }
+  .j-caption {
+    font-size: 22px;
+  }
+  .j-facts {
+    padding-block: 7px;
+    margin: 0;
+  }
+  .j-nav {
+    padding: 5px;
+    gap: 1px;
+    grid-template-columns: 0.62fr 0.9fr 1.45fr 1.12fr 1.15fr 0.9fr 0.9fr 0.9fr;
+  }
+  .j-nav button {
+    font-size: 11px;
+    flex-flow: column;
+    gap: 2px;
+    min-height: 35px;
+  }
+  .j-nav button i {
+    font-size: 10px;
+    border: 0;
+    height: 15px;
+  }
+  .j-nav button.here i {
+    background: transparent;
+    color: var(--mint);
+  }
+  .j-nav button:first-child span {
+    display: none;
+  }
+}
+@media (max-width: 675px) {
+  .topbar .mode-switch.seg {
+    grid-template-columns: 1.33fr 1fr 1fr;
+  }
+  .topbar .mode-switch button {
+    font-size: 12px;
+  }
+  .journey-on .prompt {
+    padding: 10px 12px;
+  }
+  .journey-on .editor {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 7px 6px 10px;
+  }
+  .journey-on textarea {
+    font-size: 16px;
+  }
+  .journey-on .run {
+    padding: 6px 10px;
+    gap: 6px;
+    min-width: 0;
+    min-height: 35px;
+    font-size: 12px;
+  }
+  .journey-on .run svg {
+    width: 14px;
+  }
+  .j-label {
+    font-size: 19px;
+  }
+  .j-micro {
+    font-size: 17px;
+  }
+}
+@media (max-width: 590px) {
+  .journey-on .task-switch button span {
+    display: inline;
+  }
+  .journey-on .prompt-title {
+    row-gap: 4px;
+  }
+  .j-experiment {
+    margin: 0 auto 0 0;
+    font-size: 11px;
+    gap: 4px;
+    padding: 6px;
+  }
+  .journey-on .prompt-title .examples {
+    margin: 0;
+  }
+  .journey-on .prompt-title .examples .menu {
+    left: auto;
+    right: -67px;
+  }
+  .j-nav {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .j-nav button:not(.here) span {
+    display: none;
+  }
+  .j-nav button.here span {
+    display: none;
+  }
+  .j-nav button i {
+    font-size: 12px;
+    height: 23px;
+    width: 23px;
+    border: 1px solid var(--dim);
+  }
+  .j-nav button.here i {
+    border-color: var(--mint);
+  }
+  .j-nav button {
+    min-height: 30px;
+  }
+  .j-scene-info {
+    font-size: 9px;
+  }
+  .j-scene {
+    height: clamp(244px, 71vw, 365px);
+  }
+  .j-note {
+    padding: 12px;
+  }
+  .j-caption {
+    font-size: 23px;
+  }
+  .j-label {
+    font-size: 20px;
+  }
+}
+@media (max-width: 389px) {
+  .topbar .brand {
+    font-size: 15px;
+    gap: 4px;
+  }
+  .topbar .brand img {
+    width: 23px;
+    height: 23px;
+  }
+  .topbar .actions {
+    gap: 4px;
+  }
+  .topbar .actions .model {
+    font-size: 11px;
+    gap: 3px;
+  }
+  .topbar .actions .theme {
+    margin-right: 0;
+  }
+  .topbar .shell {
+    column-gap: 4px;
+  }
+  .topbar .mode-switch button {
+    font-size: 11px;
+    padding-inline: 3px;
+  }
+  .journey-on .task-switch button span {
+    display: none;
+  }
+  .journey-on .run svg,
+  .j-experiment svg,
+  .j-frame > span span {
+    display: none;
+  }
+  .journey-on .example {
+    gap: 3px;
+  }
+  .journey-on .j-current {
+    box-shadow: none;
+  }
+  .journey-on .editor {
+    flex-wrap: wrap;
+  }
+  .journey-on textarea {
+    min-width: 100px;
+  }
+  .topbar .model .dot {
+    display: none;
+  }
+  .j-copy {
+    padding: 12px;
+  }
+  .j-frame {
+    top: 4px;
+  }
+  .j-transport .j-row {
+    grid-template-columns: 34px 1fr 1fr;
+  }
+  .j-transport .j-row button {
+    font-size: 12px;
+  }
+}

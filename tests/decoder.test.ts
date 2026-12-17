@@ -5,6 +5,7 @@ import { Decoder, LIMIT, softmax } from '../src/model/decoder'
 import { Tokenizer } from '../src/model/tokenizer'
 import { defaults, distribution, pick, rank } from '../src/model/distribution'
 import { compareHeads, lionPrompts, noun, pronoun } from '../src/model/comparison'
+import { question, subject } from '../src/journey'
 
 const read = async (name: string) => new Uint8Array(await readFile('public/model/' + name)).buffer
 const tokenizer = new Tokenizer(JSON.parse(new TextDecoder().decode(await read('tokenizer.json'))))
@@ -14,6 +15,27 @@ const ids = tokenizer.encode(prompt)
 const sum = (row: Float32Array) => row.reduce((a, b) => a + b, 0)
 const close = (actual: number, expected: number, tol = 1e-5) =>
   assert.ok(Math.abs(actual - expected) < tol, actual + ' vs ' + expected)
+
+test('Journey follows the pronoun while the last position makes the prediction', () => {
+  const input = tokenizer.encode(lionPrompts[0])
+  const words = input.map((i) => tokenizer.labels[i])
+  engine.predict(input)
+  const focus = subject(words)
+  assert.equal(focus, pronoun)
+  const trace = engine.inspect(11, 11, focus)
+  const probe = question(trace, words)
+  assert.equal(words[probe.target].trim(), 'swim')
+  assert.equal(probe.allowed, false)
+  assert.deepEqual(trace.firstInput, engine.inspect(0, 0, focus).block.input)
+  assert.deepEqual(trace.readout, engine.inspect(0, 0, input.length - 1).final)
+  assert.equal(trace.layerSamples.length, 12)
+  trace.layerSamples.forEach((sample, i) =>
+    assert.deepEqual(sample, engine.inspect(i, 0, focus).block.output.slice(0, 96)),
+  )
+  const best = compareHeads(trace, noun).ranked[0]
+  assert.ok(best.weight > trace.matrix[pronoun][noun])
+  assert.equal(best.weight, engine.inspect(best.layer, best.head, focus).matrix[pronoun][noun])
+})
 
 test('GPT-2 BPE IDs and byte-level round trips', () => {
   assert.deepEqual(ids, [32, 1402, 9379, 6807, 656, 262])
